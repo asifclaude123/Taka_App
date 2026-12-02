@@ -4,6 +4,7 @@ import { ArrowDown, ArrowUpDown, CalendarDays, Check, Delete, Trash2, X } from '
 import { db, ensurePlan, monthOf, todayISO, uid, type Txn, type TxnType } from './db'
 import { balanceOf, dayLabel, fmt, usePlanData } from './lib'
 import { AccIcon } from './AccIcon'
+import { haptic } from './haptics'
 
 interface Props { editing?: Txn; initialType?: TxnType; initialFrom?: string; onClose: () => void; onSaved: (msg: string, undo?: () => void) => void }
 
@@ -43,6 +44,7 @@ export default function AddSheet({ editing, initialType, initialFrom, onClose, o
   const canSave = paisa > 0 && (type !== 'transfer' || (!!fromId && !!toId && fromId !== toId))
 
   const press = (k: string) => {
+    haptic('tick')
     if (k === 'del') return setAmount(a => a.slice(0, -1))
     if (k === '.' && amount.includes('.')) return
     if (amount.includes('.') && amount.split('.')[1].length >= 2) return
@@ -62,6 +64,7 @@ export default function AddSheet({ editing, initialType, initialFrom, onClose, o
     }
     const before = editing
     await db.txns.put(t)
+    haptic('success')
     const acc = accounts.find(a => a.id === t.accountId)?.name ?? ''
     const msg = type === 'transfer' ? `${fmt(paisa)} ট্রান্সফার হলো` : type === 'expense' ? `${fmt(paisa)} খরচ, ${acc} থেকে` : `${fmt(paisa)} আয়, ${acc}-এ`
     onSaved(editing ? 'আপডেট হয়েছে' : msg, async () => { if (before) await db.txns.put(before); else await db.txns.delete(t.id) })
@@ -71,19 +74,21 @@ export default function AddSheet({ editing, initialType, initialFrom, onClose, o
   const save = () => {
     if (!canSave) return
     if (type === 'transfer') return commit(fromId!)
+    haptic('tap')
     setAskAccount(true)
   }
 
   const remove = async () => {
     if (!editing) return
     const before = editing
+    haptic('warn')
     await db.txns.delete(editing.id)
     onSaved('ডিলিট হয়েছে', async () => { await db.txns.put(before) })
     onClose()
   }
 
-  const pickCat = (set: () => void) => { set(); setPicked(true) }
-  const swap = () => { const f = fromId; setFromId(toId); setToId(f) }
+  const pickCat = (set: () => void) => { haptic('tick'); set(); setPicked(true) }
+  const swap = () => { haptic('tap'); const f = fromId; setFromId(toId); setToId(f) }
 
   const display = useMemo(() => {
     if (!amount) return '৳0'
@@ -97,7 +102,7 @@ export default function AddSheet({ editing, initialType, initialFrom, onClose, o
   const AccRow = ({ value, onPick, exclude }: { value?: string; onPick: (id: string) => void; exclude?: string }) => (
     <div className="accgrid">
       {accounts.filter(a => a.id !== exclude).map(a => (
-        <button key={a.id} className={'acc' + (value === a.id ? ' on' : '')} onClick={() => onPick(a.id)}>
+        <button key={a.id} className={'acc' + (value === a.id ? ' on' : '')} onClick={() => { haptic('tick'); onPick(a.id) }}>
           <AccIcon kind={a.kind} size={16} /><span>{a.name}</span>
         </button>
       ))}
@@ -113,7 +118,7 @@ export default function AddSheet({ editing, initialType, initialFrom, onClose, o
           <button className="iconbtn big" onClick={onClose} aria-label="বাতিল"><X size={22} /></button>
           <div className="seg" style={{ flex: 1, margin: '0 8px' }}>
             {(['expense', 'income', 'transfer'] as TxnType[]).map(k => (
-              <button key={k} className={type === k ? 'on' : ''} onClick={() => { setType(k); setPicked(!!editing) }}>{k === 'expense' ? 'খরচ' : k === 'income' ? 'আয়' : 'ট্রান্সফার'}</button>
+              <button key={k} className={type === k ? 'on' : ''} onClick={() => { haptic('tick'); setType(k); setPicked(!!editing) }}>{k === 'expense' ? 'খরচ' : k === 'income' ? 'আয়' : 'ট্রান্সফার'}</button>
             ))}
           </div>
           {editing ? <button className="iconbtn big danger-ic" onClick={remove} aria-label="ডিলিট"><Trash2 size={20} /></button> : <span style={{ width: 40 }} />}

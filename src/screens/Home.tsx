@@ -6,10 +6,15 @@ import { FileUp } from 'lucide-react'
 import { daysSinceBackup, doExport, ImportButton } from '../backup'
 import { useSyncState } from '../sync'
 import { statusText } from '../SyncCard'
-import { ArrowLeftRight, Cloud, CloudOff } from 'lucide-react'
+import { ArrowLeftRight, ChevronRight, Cloud, CloudOff, Eye, EyeOff } from 'lucide-react'
+import { useState } from 'react'
+import { haptic } from '../haptics'
 import { AccIcon } from '../AccIcon'
 
-export default function Home({ month, onEdit, goBudget, toast, onTransfer }: { month: string; onEdit: (t: Txn) => void; goBudget: () => void; toast: (m: string) => void; onTransfer: (from?: string) => void }) {
+export default function Home({ month, onEdit, goBudget, toast, onTransfer, onAccounts }: { month: string; onEdit: (t: Txn) => void; goBudget: () => void; toast: (m: string) => void; onTransfer: (from?: string) => void; onAccounts: () => void }) {
+  const [shown, setShown] = useState(false)
+  const toggle = (e: React.MouseEvent) => { e.stopPropagation(); haptic('tap'); setShown(v => !v) }
+  const mask = (p: number) => shown ? fmt(p) : '৳ ••••••'
   const txnCount = useLiveQuery(() => db.txns.count(), [])
   const groupCount = useLiveQuery(() => db.groups.count(), [])
   const accounts = useLiveQuery(() => db.accounts.orderBy('order').toArray(), []) ?? []
@@ -43,9 +48,11 @@ export default function Home({ month, onEdit, goBudget, toast, onTransfer }: { m
           <div className="grow"><div className="t1">ব্যাকআপ নিন</div><div className="t2">{daysSinceBackup() === Infinity ? 'এখনো কোনো ব্যাকআপ নেওয়া হয়নি' : `${daysSinceBackup()} দিন ধরে ব্যাকআপ নেই`}। ফোন হারালে ডেটা হারাবে। আরও ট্যাবে ক্লাউড সিঙ্ক চালু করলে আর লাগবে না।</div></div>
         </button>
       )}
-      <div className="hero">
-        <div className="lab">মোট ব্যালেন্স</div>
-        <div className="big">{fmt(total)}</div>
+      <div className="hero" role="button" tabIndex={0} onClick={() => { haptic('tap'); onAccounts() }} aria-label="অ্যাকাউন্টের বিস্তারিত">
+        <div className="lab" style={{ display: 'flex', justifyContent: 'space-between' }}><span>মোট ব্যালেন্স</span><span style={{ display: 'inline-flex', alignItems: 'center', gap: 2, fontSize: 12 }}>বিস্তারিত <ChevronRight size={14} /></span></div>
+        <button className="big masked" onClick={toggle} aria-label={shown ? 'ব্যালেন্স লুকান' : 'ব্যালেন্স দেখুন'}>
+          <span>{mask(total)}</span>{shown ? <EyeOff size={20} /> : <Eye size={20} />}
+        </button>
         <div className="row">
           <div><span>এই মাসে আয়</span><b>{fmt(income)}</b></div>
           <div><span>এই মাসে খরচ</span><b>{fmt(spent)}</b></div>
@@ -56,12 +63,12 @@ export default function Home({ month, onEdit, goBudget, toast, onTransfer }: { m
       <div className="eyebrow"><span>অ্যাকাউন্ট</span></div>
       <div className="accstrip">
         {accounts.filter(a => !a.archived).map(a => (
-          <button key={a.id} className="acccard" onClick={() => onTransfer(a.id)} aria-label={`${a.name} থেকে ট্রান্সফার`}>
+          <button key={a.id} className="acccard" onClick={() => { haptic('tap'); onTransfer(a.id) }} aria-label={`${a.name} থেকে ট্রান্সফার`}>
             <div className="r1"><AccIcon kind={a.kind} size={14} />{a.name}</div>
-            <b>{fmt(balanceOf(a.id, a.opening, all))}</b>
+            <b>{mask(balanceOf(a.id, a.opening, all))}</b>
           </button>
         ))}
-        <button className="acccard xbtn" onClick={() => onTransfer()} aria-label="ট্রান্সফার"><ArrowLeftRight size={20} />ট্রান্সফার</button>
+        <button className="acccard xbtn" onClick={() => { haptic('tap'); onTransfer() }} aria-label="ট্রান্সফার"><ArrowLeftRight size={20} />ট্রান্সফার</button>
       </div>
 
       <div className="eyebrow"><span>বাজেট</span><button onClick={goBudget}>সব দেখুন</button></div>

@@ -6,6 +6,8 @@ import SyncCard from '../SyncCard'
 import { AccIcon } from '../AccIcon'
 import { useState } from 'react'
 import { getTheme, setTheme, type Theme } from '../theme'
+import { haptic, hapticsOn, setHaptics } from '../haptics'
+import { Vibrate } from 'lucide-react'
 const KINDS: Account['kind'][] = ['cash', 'mobile', 'bank', 'card']
 import { balanceOf, fmt } from '../lib'
 
@@ -17,6 +19,7 @@ export default function More({ toast }: { toast: (m: string, undo?: () => void) 
   const accounts = useLiveQuery(() => db.accounts.orderBy('order').toArray(), []) ?? []
   const all = useLiveQuery(() => db.txns.toArray(), []) ?? []
   const [theme, setT] = useState<Theme>(getTheme())
+  const [hap, setHap] = useState(hapticsOn())
 
   const delAccount = async (a: Account) => {
     if (all.some(t => t.accountId === a.id || t.toAccountId === a.id)) { await db.accounts.update(a.id, { archived: !a.archived }); return toast(a.archived ? `${a.name} আবার চালু` : `${a.name} লুকানো হলো (লেনদেন আছে)`) }
@@ -30,10 +33,18 @@ export default function More({ toast }: { toast: (m: string, undo?: () => void) 
       <div className="eyebrow"><span>থিম</span></div>
       <div className="card themepick">
         {([['white', 'সাদা'], ['green', 'সবুজ'], ['auto', 'ফোন অনুযায়ী']] as [Theme, string][]).map(([k, label]) => (
-          <button key={k} className={theme === k ? 'on' : ''} onClick={() => { setTheme(k); setT(k) }} aria-pressed={theme === k}>
+          <button key={k} className={theme === k ? 'on' : ''} onClick={() => { haptic('tick'); setTheme(k); setT(k) }} aria-pressed={theme === k}>
             <div className={'swatch ' + k}>৳</div>{label}
           </button>
         ))}
+      </div>
+
+      <div className="card list" style={{ marginTop: 8 }}>
+        <button className="item" onClick={() => { const v = !hap; setHaptics(v); setHap(v); if (v) haptic('success') }} aria-pressed={hap}>
+          <div className="ic"><Vibrate size={17} /></div>
+          <div className="grow"><div className="t1">ভাইব্রেশন (হ্যাপটিক)</div><div className="t2">ট্যাপ, সেভ আর ডিলিটে হালকা কম্পন</div></div>
+          <span className={'switch' + (hap ? ' on' : '')}><i /></span>
+        </button>
       </div>
 
       <div className="eyebrow"><span>ক্লাউড সিঙ্ক</span></div>

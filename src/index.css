@@ -187,3 +187,19 @@ input, select, textarea { font: inherit; color: inherit; }
 .acc span { width: 100%; text-align: center; }
 .acc.big { align-items: center; min-height: 70px; gap: 2px; }
 .acc.big small { font-size: 11px; }
+.hero { cursor: pointer; }
+.big.masked { display: inline-flex; align-items: center; gap: 12px; background: none; border: 0; padding: 0; color: var(--lime); font: inherit; font-family: var(--f-display); font-weight: 800; font-size: 46px; line-height: 1.05; margin: 4px 0 14px; }
+.big.masked svg { color: rgba(238,240,226,.75); flex: none; }
+.exitpop { position: fixed; inset: 0; z-index: 70; display: grid; place-items: center; background: rgba(10,20,14,.45); animation: fadeIn .15s; padding: 24px; }
+.exitpop .box { width: 100%; max-width: 320px; background: var(--bg); border-radius: 22px; padding: 22px 18px 14px; text-align: center; box-shadow: 0 24px 60px -20px rgba(0,0,0,.5); animation: pop .2s cubic-bezier(.2,.9,.3,1.2); }
+@keyframes pop { from { transform: scale(.92); opacity: 0 } }
+.exitpop h4 { margin: 8px 0 4px; font-size: 18px; }
+.exitpop p { margin: 0 0 16px; color: var(--muted); font-size: 14px; }
+.exitpop .btns { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.exitpop .btns button { height: 48px; border-radius: 999px; font-weight: 800; }
+.exitpop .stay { background: var(--solid); color: var(--on-solid); }
+.exitpop .leave { border: 1px solid var(--line); color: var(--expense); }
+.switch { width: 46px; height: 28px; border-radius: 99px; background: var(--track); position: relative; flex: none; transition: background .2s; }
+.switch i { position: absolute; top: 3px; left: 3px; width: 22px; height: 22px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.25); transition: transform .2s; }
+.switch.on { background: var(--green); }
+.switch.on i { transform: translateX(18px); }

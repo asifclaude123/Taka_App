@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Check, ChevronLeft, ChevronRight, Copy, Plus, Trash2 } from 'lucide-react'
 import { db, ensurePlan, shiftMonth, todayISO, uid, monthOf, type BudgetGroup, type BudgetLine, type IncomeSource } from '../db'
 import { fmt, monthLabel, spentByLine, usePlanData } from '../lib'
+import { haptic } from '../haptics'
 
 function TextInput({ value, onCommit, className = 'ed', placeholder }: { value: string; onCommit: (v: string) => void; className?: string; placeholder?: string }) {
   const [v, setV] = useState(value)
@@ -51,13 +52,15 @@ export default function Budget({ month, setMonth, toast }: { month: string; setM
     if (!acc) return
     const today = todayISO()
     const id = uid()
+    haptic('success')
     await db.txns.add({ id, type: 'income', amount: due, accountId: acc.id, incomeSourceId: src.id, date: monthOf(today) === month ? today : `${month}-01`, createdAt: Date.now(), updatedAt: Date.now() })
     toast(`${src.name} ${fmt(due)} ${acc.name}-এ যোগ হলো`, () => db.txns.delete(id))
   }
 
-  const delLine = async (l: BudgetLine) => { await db.lines.delete(l.id); toast(`"${l.name}" বাদ দেওয়া হলো`, () => db.lines.put(l)) }
-  const delIncome = async (i: IncomeSource) => { await db.incomes.delete(i.id); toast(`"${i.name}" বাদ দেওয়া হলো`, () => db.incomes.put(i)) }
+  const delLine = async (l: BudgetLine) => { haptic('warn'); await db.lines.delete(l.id); toast(`"${l.name}" বাদ দেওয়া হলো`, () => db.lines.put(l)) }
+  const delIncome = async (i: IncomeSource) => { haptic('warn'); await db.incomes.delete(i.id); toast(`"${i.name}" বাদ দেওয়া হলো`, () => db.incomes.put(i)) }
   const delGroup = async (g: BudgetGroup) => {
+    haptic('warn')
     const ls = lines.filter(l => l.groupId === g.id)
     await db.transaction('rw', db.groups, db.lines, async () => { await db.groups.delete(g.id); await db.lines.bulkDelete(ls.map(l => l.id)) })
     toast(`"${g.name}" গ্রুপ বাদ দেওয়া হলো`, async () => { await db.groups.put(g); await db.lines.bulkPut(ls) })
