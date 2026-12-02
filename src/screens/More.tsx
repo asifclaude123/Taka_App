@@ -4,6 +4,8 @@ import { db, uid, type Account } from '../db'
 import { doExport, ImportButton } from '../backup'
 import SyncCard from '../SyncCard'
 import { AccIcon } from '../AccIcon'
+import { useState } from 'react'
+import { getTheme, setTheme, type Theme } from '../theme'
 const KINDS: Account['kind'][] = ['cash', 'mobile', 'bank', 'card']
 import { balanceOf, fmt } from '../lib'
 
@@ -14,6 +16,7 @@ function Ed({ value, onCommit }: { value: string; onCommit: (v: string) => void 
 export default function More({ toast }: { toast: (m: string, undo?: () => void) => void }) {
   const accounts = useLiveQuery(() => db.accounts.orderBy('order').toArray(), []) ?? []
   const all = useLiveQuery(() => db.txns.toArray(), []) ?? []
+  const [theme, setT] = useState<Theme>(getTheme())
 
   const delAccount = async (a: Account) => {
     if (all.some(t => t.accountId === a.id || t.toAccountId === a.id)) { await db.accounts.update(a.id, { archived: !a.archived }); return toast(a.archived ? `${a.name} আবার চালু` : `${a.name} লুকানো হলো (লেনদেন আছে)`) }
@@ -23,6 +26,15 @@ export default function More({ toast }: { toast: (m: string, undo?: () => void) 
   return (
     <div className="screen">
       <div className="top"><h1 className="title">আরও</h1></div>
+
+      <div className="eyebrow"><span>থিম</span></div>
+      <div className="card themepick">
+        {([['white', 'সাদা'], ['green', 'সবুজ'], ['auto', 'ফোন অনুযায়ী']] as [Theme, string][]).map(([k, label]) => (
+          <button key={k} className={theme === k ? 'on' : ''} onClick={() => { setTheme(k); setT(k) }} aria-pressed={theme === k}>
+            <div className={'swatch ' + k}>৳</div>{label}
+          </button>
+        ))}
+      </div>
 
       <div className="eyebrow"><span>ক্লাউড সিঙ্ক</span></div>
       <SyncCard toast={toast} />
