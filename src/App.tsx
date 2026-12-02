@@ -98,7 +98,7 @@ export default function App() {
   return (
     <NamesCtx.Provider value={names}>
       <div className="app">
-        {tab === 'home' && <Home month={monthOf(todayISO())} onEdit={onEdit} goBudget={() => { setMonth(monthOf(todayISO())); goTab('budget') }} toast={toast} onTransfer={(from?: string) => openSheet({ type: 'transfer', from })} onAccounts={openAccounts} />}
+        {tab === 'home' && <Home month={monthOf(todayISO())} onEdit={onEdit} goBudget={() => { setMonth(monthOf(todayISO())); goTab('budget') }} toast={toast} onAccounts={openAccounts} />}
         {tab === 'txns' && <Transactions month={month} setMonth={setMonth} onEdit={onEdit} />}
         {tab === 'budget' && <Budget month={month} setMonth={setMonth} toast={toast} />}
         {tab === 'more' && <More toast={toast} />}

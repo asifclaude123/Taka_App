@@ -6,12 +6,11 @@ import { FileUp } from 'lucide-react'
 import { daysSinceBackup, doExport, ImportButton } from '../backup'
 import { useSyncState } from '../sync'
 import { statusText } from '../SyncCard'
-import { ArrowLeftRight, ChevronRight, Cloud, CloudOff, Eye, EyeOff } from 'lucide-react'
+import { ChevronRight, Cloud, CloudOff, Eye, EyeOff } from 'lucide-react'
 import { useState } from 'react'
 import { haptic } from '../haptics'
-import { AccIcon } from '../AccIcon'
 
-export default function Home({ month, onEdit, goBudget, toast, onTransfer, onAccounts }: { month: string; onEdit: (t: Txn) => void; goBudget: () => void; toast: (m: string) => void; onTransfer: (from?: string) => void; onAccounts: () => void }) {
+export default function Home({ month, onEdit, goBudget, toast, onAccounts }: { month: string; onEdit: (t: Txn) => void; goBudget: () => void; toast: (m: string) => void; onAccounts: () => void }) {
   const [shown, setShown] = useState(false)
   const toggle = (e: React.MouseEvent) => { e.stopPropagation(); haptic('tap'); setShown(v => !v) }
   const mask = (p: number) => shown ? fmt(p) : '৳ ••••••'
@@ -58,17 +57,6 @@ export default function Home({ month, onEdit, goBudget, toast, onTransfer, onAcc
           <div><span>এই মাসে খরচ</span><b>{fmt(spent)}</b></div>
           <div><span>প্ল্যান সেভিংস</span><b>{fmt(planned)}</b></div>
         </div>
-      </div>
-
-      <div className="eyebrow"><span>অ্যাকাউন্ট</span></div>
-      <div className="accstrip">
-        {accounts.filter(a => !a.archived).map(a => (
-          <button key={a.id} className="acccard" onClick={() => { haptic('tap'); onTransfer(a.id) }} aria-label={`${a.name} থেকে ট্রান্সফার`}>
-            <div className="r1"><AccIcon kind={a.kind} size={14} />{a.name}</div>
-            <b>{mask(balanceOf(a.id, a.opening, all))}</b>
-          </button>
-        ))}
-        <button className="acccard xbtn" onClick={() => { haptic('tap'); onTransfer() }} aria-label="ট্রান্সফার"><ArrowLeftRight size={20} />ট্রান্সফার</button>
       </div>
 
       <div className="eyebrow"><span>বাজেট</span><button onClick={goBudget}>সব দেখুন</button></div>
