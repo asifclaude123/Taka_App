@@ -1,5 +1,6 @@
 import { useRef, type ReactNode } from 'react'
 import { db, exportAll, importAll, todayISO } from './db'
+import { ask } from './confirm'
 
 export async function doExport() {
   const data = await exportAll()
@@ -28,7 +29,7 @@ export function ImportButton({ className, children, toast, onDone }: { className
     try {
       const data = JSON.parse(await f.text())
       const hasData = (await db.txns.count()) > 0 || (await db.groups.count()) > 0
-      if (hasData && !window.confirm('এই ফাইল লোড করলে অ্যাপের বর্তমান সব ডেটা বদলে যাবে। চালিয়ে যাবেন?')) return
+      if (hasData && !(await ask({ title: 'ফাইলের ডেটা আনবেন?', body: 'অ্যাপের বর্তমান সব ডেটা এই ফাইলের ডেটা দিয়ে বদলে যাবে।', yes: 'হ্যাঁ, আনুন', no: 'না', danger: true }))) return
       await importAll(data)
       localStorage.setItem('taka-last-backup', todayISO())
       toast('ফাইল থেকে সব ডেটা লোড হলো')

@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Cloud, CloudOff, Eye, EyeOff, RefreshCw } from 'lucide-react'
 import { connect, disconnect, probe, SYNC_URL, syncNow, useSyncState } from './sync'
+import { ask } from './confirm'
 
 export const ago = (t?: number) => {
   if (!t) return 'এখনো হয়নি'
@@ -36,8 +37,8 @@ export default function SyncCard({ toast }: { toast: (m: string) => void }) {
           <div className="grow"><div className="t1">ক্লাউড সিঙ্ক চালু</div><div className="t2">{statusText(st.status, st.lastSync)}</div></div>
           <button className="iconbtn" aria-label="এখনই সিঙ্ক" onClick={() => syncNow()}><RefreshCw size={17} className={st.status === 'syncing' ? 'spin' : ''} /></button>
         </div>
-        <button className="addrow" style={{ color: 'var(--expense)' }} onClick={() => {
-          if (window.confirm('এই ফোনে সিঙ্ক বন্ধ করবেন? ফোনের ডেটা থাকবে, ক্লাউডের ডেটাও থাকবে। পরে একই পাসওয়ার্ড দিয়ে আবার চালু করা যাবে।')) { disconnect(); toast('এই ফোনে সিঙ্ক বন্ধ হলো') }
+        <button className="addrow" style={{ color: 'var(--expense)' }} onClick={async () => {
+          if (await ask({ title: 'এই ফোনে সিঙ্ক বন্ধ করবেন?', body: 'ফোনের আর ক্লাউডের ডেটা দুটোই থাকবে। পরে একই পাসওয়ার্ড দিয়ে আবার চালু করা যাবে।', yes: 'হ্যাঁ', no: 'না', danger: true })) { disconnect(); toast('এই ফোনে সিঙ্ক বন্ধ হলো') }
         }}>এই ফোনে সিঙ্ক বন্ধ করুন</button>
       </div>
     )
@@ -51,7 +52,7 @@ export default function SyncCard({ toast }: { toast: (m: string) => void }) {
         const p = await probe(pass)
         if (p.hasData) {
           const when = p.updatedAt ? new Date(p.updatedAt).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : ''
-          if (!window.confirm(`এই পাসওয়ার্ডে ক্লাউডে আগে থেকে ডেটা আছে (শেষ আপডেট ${when})।\n\nOK চাপলে ক্লাউডের ডেটা এই ফোনে আসবে, ফোনের বর্তমান ডেটা বদলে যাবে।`)) return
+          if (!(await ask({ title: 'ক্লাউডে আপনার ডেটা পাওয়া গেছে', body: `শেষ আপডেট ${when}। ক্লাউডের ডেটা এই ফোনে আনলে ফোনের বর্তমান ডেটা বদলে যাবে।`, yes: 'হ্যাঁ, আনুন', no: 'না' }))) return
           await connect(pass, { useCloud: true })
           toast('ক্লাউড থেকে সব ডেটা চলে এসেছে')
           setPass('')

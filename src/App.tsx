@@ -7,6 +7,7 @@ import { startSync } from './sync'
 import AddSheet from './AddSheet'
 import AccountsSheet from './AccountsSheet'
 import { haptic } from './haptics'
+import { ConfirmHost } from './confirm'
 import { LogOut } from 'lucide-react'
 import Home from './screens/Home'
 import Transactions from './screens/Transactions'
@@ -60,33 +61,43 @@ export default function App() {
   const tabRef = useRef(tab); tabRef.current = tab
   const sheetRef = useRef(sheet); sheetRef.current = sheet
   const accRef = useRef(showAccounts); accRef.current = showAccounts
+  const guardRef = useRef(true)
+  const ensureGuard = () => { if (!guardRef.current) { history.pushState({ taka: 'guard' }, ''); guardRef.current = true } }
   useEffect(() => {
     if (history.state?.taka !== 'guard') history.pushState({ taka: 'guard' }, '')
     const onPop = () => {
       if (sheetRef.current) setSheet(null)
       else if (accRef.current) setShowAccounts(false)
       else if (tabRef.current !== 'home') setTab('home')
-      else { haptic('warn'); setExitAsk(true) } // left the guard entry: ask first
+      else { haptic('warn'); guardRef.current = false; setExitAsk(true) } // left the guard entry: ask first
     }
     window.addEventListener('popstate', onPop)
     return () => window.removeEventListener('popstate', onPop)
   }, [])
-  const stay = () => { haptic('tap'); setExitAsk(false); history.pushState({ taka: 'guard' }, '') }
-  const leave = () => { haptic('tap'); setExitAsk(false); history.back() }
+  const stay = () => { haptic('tap'); setExitAsk(false); ensureGuard() }
+  // A web app cannot always close itself. We are already on the first history entry here,
+  // so try window.close(), and otherwise the very next Back press closes the app.
+  const leave = () => {
+    haptic('tap'); setExitAsk(false)
+    try { window.close() } catch { /* not allowed */ }
+    window.setTimeout(() => toast('বের হতে এখন Back চাপুন'), 150)
+  }
   const goTab = (t: Tab) => {
     if (t === tab) return
     haptic('tap')
+    ensureGuard()
     if (tab === 'home') { history.pushState({ taka: 'tab' }, ''); setTab(t) }
     else if (t === 'home') history.back()
     else setTab(t)
   }
   const openSheet = (s: { editing?: Txn; type?: 'expense' | 'income' | 'transfer'; from?: string }) => {
+    ensureGuard()
     if (accRef.current) { setShowAccounts(false); history.replaceState({ taka: 'sheet' }, '') }
     else history.pushState({ taka: 'sheet' }, '')
     setSheet(s)
   }
   const closeSheet = () => history.back()
-  const openAccounts = () => { history.pushState({ taka: 'accounts' }, ''); setShowAccounts(true) }
+  const openAccounts = () => { ensureGuard(); history.pushState({ taka: 'accounts' }, ''); setShowAccounts(true) }
 
   if (!ready) return <div className="app" />
 
@@ -117,11 +128,12 @@ export default function App() {
           <div className="box" onClick={e => e.stopPropagation()} role="alertdialog" aria-label="অ্যাপ থেকে বের হবেন?">
             <LogOut size={28} style={{ color: 'var(--expense)' }} />
             <h4>আপনি কি সত্যিই বের হয়ে যেতে চান?</h4>
-            <p>আপনার সব ডেটা সেভ করা আছে।</p>
+            <p>আপনার সব ডেটা সেভ করা আছে। এখন আরেকবার Back চাপলেও অ্যাপ বন্ধ হবে।</p>
             <div className="btns"><button className="leave" onClick={leave}>বের হব</button><button className="stay" onClick={stay}>থাকব</button></div>
           </div>
         </div>
       )}
+      <ConfirmHost />
       {toastMsg && (
         <div className="toast" role="status">{toastMsg.msg}
           {toastMsg.undo && <button onClick={() => { toastMsg.undo!(); setToastMsg(null) }}>Undo</button>}

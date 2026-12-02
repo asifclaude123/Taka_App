@@ -3,6 +3,7 @@ import { Check, ChevronLeft, ChevronRight, Copy, Plus, Trash2 } from 'lucide-rea
 import { db, ensurePlan, shiftMonth, todayISO, uid, monthOf, type BudgetGroup, type BudgetLine, type IncomeSource } from '../db'
 import { fmt, monthLabel, spentByLine, usePlanData } from '../lib'
 import { haptic } from '../haptics'
+import { askDelete } from '../confirm'
 
 function TextInput({ value, onCommit, className = 'ed', placeholder }: { value: string; onCommit: (v: string) => void; className?: string; placeholder?: string }) {
   const [v, setV] = useState(value)
@@ -40,7 +41,6 @@ export default function Budget({ month, setMonth, toast }: { month: string; setM
   const spent = mt.filter(t => t.type === 'expense').reduce((s, t) => s + t.amount, 0)
   const received = mt.filter(t => t.type === 'income').reduce((s, t) => s + t.amount, 0)
   const overspend = lines.reduce((s, l) => s + Math.max(0, (sbl.get(l.id) ?? 0) - l.amount), 0)
-  const savings = expected - allocated - unplanned - overspend
 
   const receivedFor = (id: string) => mt.filter(t => t.type === 'income' && t.incomeSourceId === id).reduce((s, t) => s + t.amount, 0)
 
@@ -57,10 +57,10 @@ export default function Budget({ month, setMonth, toast }: { month: string; setM
     toast(`${src.name} ${fmt(due)} ${acc.name}-এ যোগ হলো`, () => db.txns.delete(id))
   }
 
-  const delLine = async (l: BudgetLine) => { haptic('warn'); await db.lines.delete(l.id); toast(`"${l.name}" বাদ দেওয়া হলো`, () => db.lines.put(l)) }
-  const delIncome = async (i: IncomeSource) => { haptic('warn'); await db.incomes.delete(i.id); toast(`"${i.name}" বাদ দেওয়া হলো`, () => db.incomes.put(i)) }
+  const delLine = async (l: BudgetLine) => { if (!(await askDelete(`"${l.name}" আইটেমটা বাজেট থেকে বাদ যাবে।`))) return; await db.lines.delete(l.id); toast(`"${l.name}" বাদ দেওয়া হলো`, () => db.lines.put(l)) }
+  const delIncome = async (i: IncomeSource) => { if (!(await askDelete(`"${i.name}" আয়ের উৎসটা বাদ যাবে।`))) return; await db.incomes.delete(i.id); toast(`"${i.name}" বাদ দেওয়া হলো`, () => db.incomes.put(i)) }
   const delGroup = async (g: BudgetGroup) => {
-    haptic('warn')
+    if (!(await askDelete(`"${g.name}" গ্রুপ আর এর সব আইটেম বাদ যাবে।`))) return
     const ls = lines.filter(l => l.groupId === g.id)
     await db.transaction('rw', db.groups, db.lines, async () => { await db.groups.delete(g.id); await db.lines.bulkDelete(ls.map(l => l.id)) })
     toast(`"${g.name}" গ্রুপ বাদ দেওয়া হলো`, async () => { await db.groups.put(g); await db.lines.bulkPut(ls) })
@@ -95,19 +95,15 @@ export default function Budget({ month, setMonth, toast }: { month: string; setM
       )}
 
       {plan && (<>
-        <div className="hero">
-          <div className="lab">প্ল্যান সেভিংস</div>
-          <div className="big" style={{ color: savings < 0 ? '#F4A27E' : undefined }}>{fmt(savings)}</div>
-          <div className="row">
-            <div><span>প্ল্যান আয়</span><b>{fmt(expected)}</b></div>
-            <div><span>বরাদ্দ</span><b>{fmt(allocated)}</b></div>
-            <div><span>Unplanned</span><b>{fmt(unplanned)}</b></div>
-          </div>
+        <div className="stat3">
+          <div><span>প্ল্যান আয়</span><b>{fmt(expected)}</b></div>
+          <div><span>বরাদ্দ</span><b>{fmt(allocated)}</b></div>
+          <div><span>বরাদ্দের বাইরে</span><b style={{ color: expected - allocated < 0 ? 'var(--expense)' : 'var(--green)' }}>{fmt(expected - allocated)}</b></div>
         </div>
         <div className="stat3" style={{ marginTop: 10 }}>
           <div><span>আয় পেয়েছি</span><b style={{ color: 'var(--green)' }}>{fmt(received)}</b></div>
           <div><span>খরচ হয়েছে</span><b>{fmt(spent)}</b></div>
-          <div><span>বাজেট পার</span><b style={{ color: overspend ? 'var(--expense)' : undefined }}>{fmt(overspend)}</b></div>
+          <div><span>বাড়তি খরচ</span><b style={{ color: overspend + unplanned ? 'var(--expense)' : undefined }}>{fmt(overspend + unplanned)}</b></div>
         </div>
 
         <div className="eyebrow"><span>আয়</span><span className="num">{fmt(expected)}</span></div>

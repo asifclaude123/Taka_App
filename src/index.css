@@ -203,3 +203,13 @@ input, select, textarea { font: inherit; color: inherit; }
 .switch i { position: absolute; top: 3px; left: 3px; width: 22px; height: 22px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.25); transition: transform .2s; }
 .switch.on { background: var(--green); }
 .switch.on i { transform: translateX(18px); }
+/* swipeable balance / savings cards */
+.cards { display: grid; grid-auto-flow: column; grid-auto-columns: 100%; gap: 12px; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; margin: 0 -16px; padding: 0 16px 14px; scroll-padding: 0 16px; }
+.cards::-webkit-scrollbar { display: none; }
+.cards .hero { scroll-snap-align: start; scroll-snap-stop: always; }
+.hero.savings { background: radial-gradient(120% 80% at 15% 0%, rgba(211,236,74,.22), transparent 55%), linear-gradient(160deg, #1E4D33 0%, #0F2A1B 75%); }
+.sbar { height: 6px; border-radius: 99px; background: rgba(238,240,226,.16); overflow: hidden; margin: -6px 0 14px; }
+.sbar i { display: block; height: 100%; background: var(--lime); border-radius: 99px; transition: width .4s; }
+.dots { display: flex; justify-content: center; gap: 6px; margin: -4px 0 4px; }
+.dots i { width: 6px; height: 6px; border-radius: 99px; background: var(--line); transition: all .2s; cursor: pointer; }
+.dots i.on { width: 18px; background: var(--green); }

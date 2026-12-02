@@ -12,7 +12,7 @@ export function txnTitle(t: Txn, n: Names) {
   return n.lines.get(t.budgetLineId ?? '')?.name ?? 'Unplanned'
 }
 
-export default function TxnRow({ t, onClick, showDate }: { t: Txn; onClick: () => void; showDate?: boolean }) {
+export default function TxnRow({ t, onClick, showDate, hideAmount }: { t: Txn; onClick: () => void; showDate?: boolean; hideAmount?: boolean }) {
   const n = useContext(NamesCtx)
   const title = txnTitle(t, n)
   const line = n.lines.get(t.budgetLineId ?? '')
@@ -24,7 +24,7 @@ export default function TxnRow({ t, onClick, showDate }: { t: Txn; onClick: () =
         {t.type === 'transfer' ? <ArrowLeftRight size={17} /> : t.type === 'income' ? <ArrowDownLeft size={17} /> : (title.trim()[0] ?? '৳').toUpperCase()}
       </div>
       <div className="grow"><div className="t1">{title}</div><div className="t2">{sub}</div></div>
-      <div className={'amt ' + (t.type === 'income' ? 'in' : t.type === 'expense' ? 'out' : 'muted')}>{t.type === 'income' ? '+' : t.type === 'expense' ? '−' : ''}{fmt(t.amount)}</div>
+      <div className={'amt ' + (t.type === 'income' ? 'in' : t.type === 'expense' ? 'out' : 'muted')}>{hideAmount ? '৳ ••••' : <>{t.type === 'income' ? '+' : t.type === 'expense' ? '−' : ''}{fmt(t.amount)}</>}</div>
     </button>
   )
 }

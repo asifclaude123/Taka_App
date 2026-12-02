@@ -7,13 +7,17 @@ import { daysSinceBackup, doExport, ImportButton } from '../backup'
 import { useSyncState } from '../sync'
 import { statusText } from '../SyncCard'
 import { ChevronRight, Cloud, CloudOff, Eye, EyeOff } from 'lucide-react'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { haptic } from '../haptics'
 
 export default function Home({ month, onEdit, goBudget, toast, onAccounts }: { month: string; onEdit: (t: Txn) => void; goBudget: () => void; toast: (m: string) => void; onAccounts: () => void }) {
   const [shown, setShown] = useState(false)
   const toggle = (e: React.MouseEvent) => { e.stopPropagation(); haptic('tap'); setShown(v => !v) }
   const mask = (p: number) => shown ? fmt(p) : '৳ ••••••'
+  const cardsRef = useRef<HTMLDivElement>(null)
+  const [card, setCard] = useState(0)
+  const onCardsScroll = () => { const el = cardsRef.current; if (!el) return; const i = Math.round(el.scrollLeft / el.clientWidth); if (i !== card) { setCard(i); haptic('tick') } }
+  const goCard = (i: number) => cardsRef.current?.scrollTo({ left: i * (cardsRef.current?.clientWidth ?? 0), behavior: 'smooth' })
   const txnCount = useLiveQuery(() => db.txns.count(), [])
   const groupCount = useLiveQuery(() => db.groups.count(), [])
   const accounts = useLiveQuery(() => db.accounts.orderBy('order').toArray(), []) ?? []
@@ -26,7 +30,9 @@ export default function Home({ month, onEdit, goBudget, toast, onAccounts }: { m
   const mt = pd?.monthTxns ?? []
   const income = mt.filter(t => t.type === 'income').reduce((s, t) => s + t.amount, 0)
   const spent = mt.filter(t => t.type === 'expense').reduce((s, t) => s + t.amount, 0)
-  const planned = (pd?.incomes ?? []).reduce((s, i) => s + i.expected, 0) - (pd?.lines ?? []).reduce((s, l) => s + l.amount, 0)
+  const expected = (pd?.incomes ?? []).reduce((s, i) => s + i.expected, 0)
+  const planned = expected - (pd?.lines ?? []).reduce((s, l) => s + l.amount, 0)
+  const saved = income - spent
   const sbl = spentByLine(mt)
 
   return (
@@ -47,17 +53,32 @@ export default function Home({ month, onEdit, goBudget, toast, onAccounts }: { m
           <div className="grow"><div className="t1">ব্যাকআপ নিন</div><div className="t2">{daysSinceBackup() === Infinity ? 'এখনো কোনো ব্যাকআপ নেওয়া হয়নি' : `${daysSinceBackup()} দিন ধরে ব্যাকআপ নেই`}। ফোন হারালে ডেটা হারাবে। আরও ট্যাবে ক্লাউড সিঙ্ক চালু করলে আর লাগবে না।</div></div>
         </button>
       )}
-      <div className="hero" role="button" tabIndex={0} onClick={() => { haptic('tap'); onAccounts() }} aria-label="অ্যাকাউন্টের বিস্তারিত">
-        <div className="lab" style={{ display: 'flex', justifyContent: 'space-between' }}><span>মোট ব্যালেন্স</span><span style={{ display: 'inline-flex', alignItems: 'center', gap: 2, fontSize: 12 }}>বিস্তারিত <ChevronRight size={14} /></span></div>
-        <button className="big masked" onClick={toggle} aria-label={shown ? 'ব্যালেন্স লুকান' : 'ব্যালেন্স দেখুন'}>
-          <span>{mask(total)}</span>{shown ? <EyeOff size={20} /> : <Eye size={20} />}
-        </button>
-        <div className="row">
-          <div><span>এই মাসে আয়</span><b>{fmt(income)}</b></div>
-          <div><span>এই মাসে খরচ</span><b>{fmt(spent)}</b></div>
-          <div><span>প্ল্যান সেভিংস</span><b>{fmt(planned)}</b></div>
+      <div className="cards" ref={cardsRef} onScroll={onCardsScroll}>
+        <div className="hero" role="button" tabIndex={0} onClick={() => { haptic('tap'); onAccounts() }} aria-label="অ্যাকাউন্টের বিস্তারিত">
+          <div className="lab" style={{ display: 'flex', justifyContent: 'space-between' }}><span>মোট ব্যালেন্স</span><span style={{ display: 'inline-flex', alignItems: 'center', gap: 2, fontSize: 12 }}>বিস্তারিত <ChevronRight size={14} /></span></div>
+          <button className="big masked" onClick={toggle} aria-label={shown ? 'ব্যালেন্স লুকান' : 'ব্যালেন্স দেখুন'}>
+            <span>{mask(total)}</span>{shown ? <EyeOff size={20} /> : <Eye size={20} />}
+          </button>
+          <div className="row">
+            <div><span>এই মাসে আয়</span><b>{mask(income)}</b></div>
+            <div><span>এই মাসে খরচ</span><b>{mask(spent)}</b></div>
+            <div><span>আয় আসা বাকি</span><b>{mask(Math.max(0, expected - income))}</b></div>
+          </div>
+        </div>
+        <div className="hero savings" role="button" tabIndex={0} onClick={() => { haptic('tap'); goBudget() }} aria-label="সেভিংস">
+          <div className="lab" style={{ display: 'flex', justifyContent: 'space-between' }}><span>এই মাসের সেভিংস</span><span style={{ display: 'inline-flex', alignItems: 'center', gap: 2, fontSize: 12 }}>বাজেট <ChevronRight size={14} /></span></div>
+          <button className="big masked" onClick={toggle} aria-label={shown ? 'লুকান' : 'দেখুন'}>
+            <span>{mask(saved)}</span>{shown ? <EyeOff size={20} /> : <Eye size={20} />}
+          </button>
+          <div className="sbar"><i style={{ width: (planned > 0 ? Math.max(0, Math.min(100, saved / planned * 100)) : 0) + '%' }} /></div>
+          <div className="row">
+            <div><span>প্ল্যান সেভিংস</span><b>{mask(planned)}</b></div>
+            <div><span>এখন পর্যন্ত জমা</span><b>{mask(saved)}</b></div>
+            <div><span>লক্ষ্যের</span><b>{shown ? (planned > 0 ? Math.round(Math.max(0, saved) / planned * 100) + '%' : '0%') : '••'}</b></div>
+          </div>
         </div>
       </div>
+      <div className="dots"><i className={card === 0 ? 'on' : ''} onClick={() => goCard(0)} /><i className={card === 1 ? 'on' : ''} onClick={() => goCard(1)} /></div>
 
       <div className="eyebrow"><span>বাজেট</span><button onClick={goBudget}>সব দেখুন</button></div>
       <div className="card list">
@@ -83,7 +104,7 @@ export default function Home({ month, onEdit, goBudget, toast, onAccounts }: { m
 
       <div className="eyebrow"><span>সাম্প্রতিক লেনদেন</span></div>
       <div className="card list">
-        {recent.map(t => <TxnRow key={t.id} t={t} onClick={() => onEdit(t)} showDate />)}
+        {recent.map(t => <TxnRow key={t.id} t={t} onClick={() => onEdit(t)} showDate hideAmount={!shown} />)}
         {!recent.length && <div className="empty">এখনো কোনো লেনদেন নেই। নিচের + চেপে প্রথম খরচটা লিখুন।</div>}
       </div>
     </div>

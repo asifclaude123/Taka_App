@@ -2,6 +2,7 @@ import { useLiveQuery } from 'dexie-react-hooks'
 import { Download, Plus, Trash2, Upload } from 'lucide-react'
 import { db, uid, type Account } from '../db'
 import { doExport, ImportButton } from '../backup'
+import { ask, askDelete } from '../confirm'
 import SyncCard from '../SyncCard'
 import { AccIcon } from '../AccIcon'
 import { useState } from 'react'
@@ -22,6 +23,9 @@ export default function More({ toast }: { toast: (m: string, undo?: () => void) 
   const [hap, setHap] = useState(hapticsOn())
 
   const delAccount = async (a: Account) => {
+    const used = all.some(t => t.accountId === a.id || t.toAccountId === a.id)
+    if (used && !a.archived) { if (!(await ask({ title: `${a.name} লুকাবেন?`, body: 'এই অ্যাকাউন্টে লেনদেন আছে, তাই মুছে না দিয়ে লুকানো হবে। পরে আবার চালু করা যাবে।', yes: 'হ্যাঁ', no: 'না', danger: true }))) return }
+    else if (!used && !(await askDelete(`${a.name} অ্যাকাউন্টটা মুছে যাবে।`))) return
     if (all.some(t => t.accountId === a.id || t.toAccountId === a.id)) { await db.accounts.update(a.id, { archived: !a.archived }); return toast(a.archived ? `${a.name} আবার চালু` : `${a.name} লুকানো হলো (লেনদেন আছে)`) }
     await db.accounts.delete(a.id); toast(`${a.name} বাদ দেওয়া হলো`, () => db.accounts.put(a))
   }

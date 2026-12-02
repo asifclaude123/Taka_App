@@ -5,6 +5,7 @@ import { db, ensurePlan, monthOf, todayISO, uid, type Txn, type TxnType } from '
 import { balanceOf, dayLabel, fmt, usePlanData } from './lib'
 import { AccIcon } from './AccIcon'
 import { haptic } from './haptics'
+import { askDelete } from './confirm'
 
 interface Props { editing?: Txn; initialType?: TxnType; initialFrom?: string; onClose: () => void; onSaved: (msg: string, undo?: () => void) => void }
 
@@ -80,8 +81,8 @@ export default function AddSheet({ editing, initialType, initialFrom, onClose, o
 
   const remove = async () => {
     if (!editing) return
+    if (!(await askDelete(`${fmt(editing.amount)} এর এই লেনদেনটা মুছে যাবে।`))) return
     const before = editing
-    haptic('warn')
     await db.txns.delete(editing.id)
     onSaved('ডিলিট হয়েছে', async () => { await db.txns.put(before) })
     onClose()
