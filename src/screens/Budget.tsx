@@ -48,7 +48,7 @@ export default function Budget({ month, setMonth, toast }: { month: string; setM
     const got = receivedFor(src.id)
     const due = src.expected - got
     if (due <= 0) return toast(`${src.name}: পুরো টাকা পাওয়া হয়ে গেছে`)
-    const acc = (await db.accounts.orderBy('order').filter(a => !a.archived).first())
+    const acc = (await db.accounts.orderBy('order').filter(a => !a.archived && a.kind !== 'savings').first())
     if (!acc) return
     const today = todayISO()
     const id = uid()

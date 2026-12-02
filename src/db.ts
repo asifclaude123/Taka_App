@@ -2,7 +2,7 @@ import Dexie, { type Table } from 'dexie'
 
 export type TxnType = 'expense' | 'income' | 'transfer'
 
-export interface Account { id: string; name: string; kind: 'cash' | 'mobile' | 'bank' | 'card'; opening: number; order: number; archived?: boolean }
+export interface Account { id: string; name: string; kind: 'cash' | 'mobile' | 'bank' | 'card' | 'savings'; opening: number; order: number; archived?: boolean }
 export interface Origin { id: string; name: string; order: number }
 export interface MonthPlan { id: string; month: string; createdAt: number }
 export interface IncomeSource { id: string; planId: string; name: string; expected: number; order: number }
@@ -60,6 +60,16 @@ export const shiftMonth = (m: string, by: number) => {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`
 }
 
+export const SAVINGS_ID = 'savings-main'
+export const isSavings = (a?: Pick<Account, 'kind'>) => a?.kind === 'savings'
+
+/** Every install has one default savings account with a fixed id, so phones that sync never create duplicates. */
+export async function ensureSavings() {
+  if (await db.accounts.get(SAVINGS_ID)) return
+  if ((await db.accounts.toArray()).some(a => a.kind === 'savings')) return
+  await db.accounts.add({ id: SAVINGS_ID, name: 'Savings', kind: 'savings', opening: 0, order: 99 })
+}
+
 export async function seedIfEmpty() {
   if ((await db.accounts.count()) > 0) return
   await db.transaction('rw', [db.accounts, db.origins, db.plans, db.incomes, db.groups, db.lines], async () => {
@@ -111,4 +121,5 @@ export async function importAll(data: Awaited<ReturnType<typeof exportAll>>) {
     await db.accounts.bulkAdd(data.accounts); await db.origins.bulkAdd(data.origins); await db.plans.bulkAdd(data.plans)
     await db.incomes.bulkAdd(data.incomes); await db.groups.bulkAdd(data.groups); await db.lines.bulkAdd(data.lines); await db.txns.bulkAdd(data.txns)
   })
+  await ensureSavings()
 }

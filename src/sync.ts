@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react'
-import { db, exportAll, type Txn } from './db'
+import { db, ensureSavings, exportAll, type Txn } from './db'
 
 /*
  * Encrypted cloud sync.
@@ -75,6 +75,7 @@ async function replaceLocal(s: Snapshot) {
       for (const t of TABLES) { await db.table(t).clear(); await db.table(t).bulkAdd(s[t] as never[]) }
     })
   } finally { applying = false }
+  await ensureSavings() // older data has no savings account yet
 }
 
 /** Both phones changed things: keep everything from both, newest edit wins for transactions. */

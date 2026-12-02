@@ -15,7 +15,6 @@ export default function AccountsSheet({ onClose, onTransfer }: { onClose: () => 
     const out = mt.filter(t => (t.type !== 'income' && t.accountId === a.id)).reduce((s, t) => s + t.amount, 0)
     return { a, bal: balanceOf(a.id, a.opening, all), inn, out }
   })
-  const total = rows.reduce((s, r) => s + r.bal, 0)
   return (
     <>
       <div className="scrim" onClick={onClose} />
@@ -26,16 +25,24 @@ export default function AccountsSheet({ onClose, onTransfer }: { onClose: () => 
           <button className="iconbtn big" onClick={onClose} aria-label="বন্ধ"><X size={22} /></button>
         </div>
         <div style={{ overflowY: 'auto' }}>
-          <div className="card list">
-            {rows.map(({ a, bal, inn, out }) => (
-              <button key={a.id} className="item" onClick={() => { haptic('tap'); onTransfer(a.id) }}>
-                <div className="ic"><AccIcon kind={a.kind} size={18} /></div>
-                <div className="grow"><div className="t1">{a.name}</div><div className="t2">এই মাসে +{fmt(inn)} / −{fmt(out)}</div></div>
-                <div className={'amt' + (bal < 0 ? ' neg' : '')}>{fmt(bal)}</div>
-              </button>
-            ))}
-            <div className="item" style={{ fontWeight: 800 }}><div className="grow">মোট</div><div className="amt">{fmt(total)}</div></div>
-          </div>
+          {([['main', 'মূল অ্যাকাউন্ট'], ['sav', 'সেভিংস']] as const).map(([k, title]) => {
+            const part = rows.filter(r => (r.a.kind === 'savings') === (k === 'sav'))
+            if (!part.length) return null
+            return (
+              <div key={k}>
+                <div className="eyebrow" style={{ marginTop: k === 'main' ? 0 : 18 }}><span>{title}</span><span className="num">{fmt(part.reduce((s, r) => s + r.bal, 0))}</span></div>
+                <div className="card list">
+                  {part.map(({ a, bal, inn, out }) => (
+                    <button key={a.id} className="item" onClick={() => { haptic('tap'); onTransfer(a.id) }}>
+                      <div className="ic"><AccIcon kind={a.kind} size={18} /></div>
+                      <div className="grow"><div className="t1">{a.name}</div><div className="t2">এই মাসে +{fmt(inn)} / −{fmt(out)}</div></div>
+                      <div className={'amt' + (bal < 0 ? ' neg' : '')}>{fmt(bal)}</div>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )
+          })}
           <button className="primary" onClick={() => { haptic('tap'); onTransfer() }}><ArrowLeftRight size={18} style={{ verticalAlign: -3, marginRight: 6 }} />ট্রান্সফার করুন</button>
           <p className="foot" style={{ marginTop: 10 }}>কোনো অ্যাকাউন্টে ট্যাপ করলে সেখান থেকে ট্রান্সফার শুরু হবে।</p>
         </div>

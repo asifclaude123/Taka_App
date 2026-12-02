@@ -7,16 +7,16 @@ import { AccIcon } from './AccIcon'
 import { haptic } from './haptics'
 import { askDelete } from './confirm'
 
-interface Props { editing?: Txn; initialType?: TxnType; initialFrom?: string; onClose: () => void; onSaved: (msg: string, undo?: () => void) => void }
+interface Props { editing?: Txn; initialType?: TxnType; initialFrom?: string; initialTo?: string; onClose: () => void; onSaved: (msg: string, undo?: () => void) => void }
 
-export default function AddSheet({ editing, initialType, initialFrom, onClose, onSaved }: Props) {
+export default function AddSheet({ editing, initialType, initialFrom, initialTo, onClose, onSaved }: Props) {
   const [type, setType] = useState<TxnType>(editing?.type ?? initialType ?? 'expense')
   const [amount, setAmount] = useState(editing ? String(editing.amount / 100) : '')
   const [date, setDate] = useState(editing?.date ?? todayISO())
   const [lineId, setLineId] = useState<string | undefined>(editing?.budgetLineId)
   const [incomeId, setIncomeId] = useState<string | undefined>(editing?.incomeSourceId)
-  const [fromId, setFromId] = useState<string | undefined>(editing?.type === 'transfer' ? editing.accountId : initialFrom)
-  const [toId, setToId] = useState<string | undefined>(editing?.toAccountId)
+  const [fromId, setFromId] = useState<string | undefined>(editing?.type === 'transfer' ? editing.accountId : initialFrom === 'savings' ? undefined : initialFrom)
+  const [toId, setToId] = useState<string | undefined>(editing?.toAccountId ?? (initialTo === 'savings' ? undefined : initialTo))
   const [note, setNote] = useState(editing?.note ?? '')
   const [picked, setPicked] = useState(!!editing) // a category was chosen, so the note box shows
   const [askAccount, setAskAccount] = useState(false)
@@ -29,14 +29,18 @@ export default function AddSheet({ editing, initialType, initialFrom, onClose, o
   const allTxns = useLiveQuery(() => db.txns.toArray(), []) ?? []
   const lastAcc = useMemo(() => [...allTxns].sort((a, b) => b.createdAt - a.createdAt).find(t => t.type === type)?.accountId, [allTxns, type])
 
-  // Transfer defaults: from the last-used account, to the next one
+  // Transfer defaults. 'savings' asks for the savings account; otherwise start from a main account.
+  const savingsAcc = accounts.find(a => a.kind === 'savings')
+  const mainAccs = accounts.filter(a => a.kind !== 'savings')
   useEffect(() => {
-    if (type !== 'transfer' || !accounts.length) return
-    if (!fromId) setFromId(accounts[0].id)
-  }, [type, accounts, fromId])
+    if (type !== 'transfer' || !accounts.length || fromId) return
+    setFromId(initialFrom === 'savings' ? savingsAcc?.id : (mainAccs[0] ?? accounts[0]).id)
+  }, [type, accounts, fromId]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
-    if (type === 'transfer' && fromId && (!toId || toId === fromId)) setToId(accounts.find(a => a.id !== fromId)?.id)
-  }, [type, fromId, toId, accounts])
+    if (type !== 'transfer' || !fromId || (toId && toId !== fromId)) return
+    if (initialTo === 'savings' && savingsAcc && savingsAcc.id !== fromId) return setToId(savingsAcc.id)
+    setToId((mainAccs.find(a => a.id !== fromId) ?? accounts.find(a => a.id !== fromId))?.id)
+  }, [type, fromId, toId, accounts]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const groups = pd?.groups ?? []
   const lines = pd?.lines ?? []
@@ -188,7 +192,7 @@ export default function AddSheet({ editing, initialType, initialFrom, onClose, o
                 <b className="num" style={{ marginLeft: 'auto' }}>{display}</b>
               </div>
               <div className="accgrid">
-                {accounts.map(a => (
+                {accounts.filter(a => type !== 'income' || a.kind !== 'savings').map(a => (
                   <button key={a.id} className={'acc big' + ((editing?.accountId ?? lastAcc) === a.id ? ' last' : '')} onClick={() => commit(a.id)}>
                     <AccIcon kind={a.kind} size={18} />
                     <span>{a.name}</span>

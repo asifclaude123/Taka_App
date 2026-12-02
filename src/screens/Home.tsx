@@ -6,11 +6,11 @@ import { FileUp } from 'lucide-react'
 import { daysSinceBackup, doExport, ImportButton } from '../backup'
 import { useSyncState } from '../sync'
 import { statusText } from '../SyncCard'
-import { ChevronRight, Cloud, CloudOff, Eye, EyeOff } from 'lucide-react'
+import { ChevronRight, Cloud, CloudOff, Eye, EyeOff, Plus, Undo2 } from 'lucide-react'
 import { useRef, useState } from 'react'
 import { haptic } from '../haptics'
 
-export default function Home({ month, onEdit, goBudget, toast, onAccounts }: { month: string; onEdit: (t: Txn) => void; goBudget: () => void; toast: (m: string) => void; onAccounts: () => void }) {
+export default function Home({ month, onEdit, goBudget, toast, onAccounts, onSave }: { month: string; onEdit: (t: Txn) => void; goBudget: () => void; toast: (m: string) => void; onAccounts: () => void; onSave: (dir: 'in' | 'out') => void }) {
   const [shown, setShown] = useState(false)
   const toggle = (e: React.MouseEvent) => { e.stopPropagation(); haptic('tap'); setShown(v => !v) }
   const mask = (p: number) => shown ? fmt(p) : '৳ ••••••'
@@ -26,13 +26,17 @@ export default function Home({ month, onEdit, goBudget, toast, onAccounts }: { m
   const pd = usePlanData(month)
   const sync = useSyncState()
 
-  const total = accounts.reduce((s, a) => s + balanceOf(a.id, a.opening, all), 0)
+  const isSav = new Set(accounts.filter(a => a.kind === 'savings').map(a => a.id))
+  const total = accounts.filter(a => !isSav.has(a.id)).reduce((s, a) => s + balanceOf(a.id, a.opening, all), 0)
+  const savBal = accounts.filter(a => isSav.has(a.id)).reduce((s, a) => s + balanceOf(a.id, a.opening, all), 0)
   const mt = pd?.monthTxns ?? []
   const income = mt.filter(t => t.type === 'income').reduce((s, t) => s + t.amount, 0)
   const spent = mt.filter(t => t.type === 'expense').reduce((s, t) => s + t.amount, 0)
   const expected = (pd?.incomes ?? []).reduce((s, i) => s + i.expected, 0)
   const planned = expected - (pd?.lines ?? []).reduce((s, l) => s + l.amount, 0)
-  const saved = income - spent
+  const mtAll = all.filter(t => t.date.startsWith(month))
+  const deposited = mtAll.filter(t => t.type === 'transfer' && isSav.has(t.toAccountId ?? '') && !isSav.has(t.accountId)).reduce((s, t) => s + t.amount, 0)
+  const withdrawn = mtAll.filter(t => isSav.has(t.accountId) && (t.type === 'expense' || (t.type === 'transfer' && !isSav.has(t.toAccountId ?? '')))).reduce((s, t) => s + t.amount, 0)
   const sbl = spentByLine(mt)
 
   return (
@@ -55,7 +59,7 @@ export default function Home({ month, onEdit, goBudget, toast, onAccounts }: { m
       )}
       <div className="cards" ref={cardsRef} onScroll={onCardsScroll}>
         <div className="hero" role="button" tabIndex={0} onClick={() => { haptic('tap'); onAccounts() }} aria-label="অ্যাকাউন্টের বিস্তারিত">
-          <div className="lab" style={{ display: 'flex', justifyContent: 'space-between' }}><span>মোট ব্যালেন্স</span><span style={{ display: 'inline-flex', alignItems: 'center', gap: 2, fontSize: 12 }}>বিস্তারিত <ChevronRight size={14} /></span></div>
+          <div className="lab" style={{ display: 'flex', justifyContent: 'space-between' }}><span>মোট ব্যালেন্স (সেভিংস ছাড়া)</span><span style={{ display: 'inline-flex', alignItems: 'center', gap: 2, fontSize: 12 }}>বিস্তারিত <ChevronRight size={14} /></span></div>
           <button className="big masked" onClick={toggle} aria-label={shown ? 'ব্যালেন্স লুকান' : 'ব্যালেন্স দেখুন'}>
             <span>{mask(total)}</span>{shown ? <EyeOff size={20} /> : <Eye size={20} />}
           </button>
@@ -65,16 +69,20 @@ export default function Home({ month, onEdit, goBudget, toast, onAccounts }: { m
             <div><span>আয় আসা বাকি</span><b>{mask(Math.max(0, expected - income))}</b></div>
           </div>
         </div>
-        <div className="hero savings" role="button" tabIndex={0} onClick={() => { haptic('tap'); goBudget() }} aria-label="সেভিংস">
-          <div className="lab" style={{ display: 'flex', justifyContent: 'space-between' }}><span>এই মাসের সেভিংস</span><span style={{ display: 'inline-flex', alignItems: 'center', gap: 2, fontSize: 12 }}>বাজেট <ChevronRight size={14} /></span></div>
+        <div className="hero savings" role="button" tabIndex={0} onClick={() => { haptic('tap'); onAccounts() }} aria-label="সেভিংস">
+          <div className="lab" style={{ display: 'flex', justifyContent: 'space-between' }}><span>সেভিংস</span><span style={{ display: 'inline-flex', alignItems: 'center', gap: 2, fontSize: 12 }}>বিস্তারিত <ChevronRight size={14} /></span></div>
           <button className="big masked" onClick={toggle} aria-label={shown ? 'লুকান' : 'দেখুন'}>
-            <span>{mask(saved)}</span>{shown ? <EyeOff size={20} /> : <Eye size={20} />}
+            <span>{mask(savBal)}</span>{shown ? <EyeOff size={20} /> : <Eye size={20} />}
           </button>
-          <div className="sbar"><i style={{ width: (planned > 0 ? Math.max(0, Math.min(100, saved / planned * 100)) : 0) + '%' }} /></div>
+          <div className="sbar"><i style={{ width: (planned > 0 ? Math.min(100, deposited / planned * 100) : 0) + '%' }} /></div>
           <div className="row">
-            <div><span>প্ল্যান সেভিংস</span><b>{mask(planned)}</b></div>
-            <div><span>এখন পর্যন্ত জমা</span><b>{mask(saved)}</b></div>
-            <div><span>লক্ষ্যের</span><b>{shown ? (planned > 0 ? Math.round(Math.max(0, saved) / planned * 100) + '%' : '0%') : '••'}</b></div>
+            <div><span>এই মাসে জমা</span><b>{mask(deposited)}</b></div>
+            <div><span>এই মাসে তোলা/খরচ</span><b>{mask(withdrawn)}</b></div>
+            <div><span>এ মাসের লক্ষ্য</span><b>{mask(Math.max(0, planned))}</b></div>
+          </div>
+          <div className="savbtns">
+            <button onClick={e => { e.stopPropagation(); haptic('tap'); onSave('in') }}><Plus size={15} /> জমা করুন</button>
+            <button onClick={e => { e.stopPropagation(); haptic('tap'); onSave('out') }}><Undo2 size={15} /> তুলুন</button>
           </div>
         </div>
       </div>

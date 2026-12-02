@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { Home as HomeIc, List, Plus, PieChart, Menu } from 'lucide-react'
-import { db, ensurePlan, monthOf, seedIfEmpty, todayISO, type Txn } from './db'
+import { db, ensurePlan, ensureSavings, monthOf, seedIfEmpty, todayISO, type Txn } from './db'
 import { NamesCtx, type Names } from './TxnRow'
 import { startSync } from './sync'
 import AddSheet from './AddSheet'
@@ -19,7 +19,7 @@ type Tab = 'home' | 'txns' | 'budget' | 'more'
 export default function App() {
   const [tab, setTab] = useState<Tab>('home')
   const [month, setMonth] = useState(monthOf(todayISO()))
-  const [sheet, setSheet] = useState<{ editing?: Txn; type?: 'expense' | 'income' | 'transfer'; from?: string } | null>(null)
+  const [sheet, setSheet] = useState<{ editing?: Txn; type?: 'expense' | 'income' | 'transfer'; from?: string; to?: string } | null>(null)
   const [toastMsg, setToastMsg] = useState<{ msg: string; undo?: () => void } | null>(null)
   const timer = useRef<number | undefined>(undefined)
   const [ready, setReady] = useState(false)
@@ -27,6 +27,7 @@ export default function App() {
   useEffect(() => {
     (async () => {
       await seedIfEmpty()
+      await ensureSavings()
       await ensurePlan(monthOf(todayISO()))
       try { await navigator.storage?.persist?.() } catch { /* not supported */ }
       startSync()
@@ -90,7 +91,7 @@ export default function App() {
     else if (t === 'home') history.back()
     else setTab(t)
   }
-  const openSheet = (s: { editing?: Txn; type?: 'expense' | 'income' | 'transfer'; from?: string }) => {
+  const openSheet = (s: { editing?: Txn; type?: 'expense' | 'income' | 'transfer'; from?: string; to?: string }) => {
     ensureGuard()
     if (accRef.current) { setShowAccounts(false); history.replaceState({ taka: 'sheet' }, '') }
     else history.pushState({ taka: 'sheet' }, '')
@@ -109,7 +110,7 @@ export default function App() {
   return (
     <NamesCtx.Provider value={names}>
       <div className="app">
-        {tab === 'home' && <Home month={monthOf(todayISO())} onEdit={onEdit} goBudget={() => { setMonth(monthOf(todayISO())); goTab('budget') }} toast={toast} onAccounts={openAccounts} />}
+        {tab === 'home' && <Home month={monthOf(todayISO())} onEdit={onEdit} goBudget={() => { setMonth(monthOf(todayISO())); goTab('budget') }} toast={toast} onAccounts={openAccounts} onSave={(dir: 'in' | 'out') => openSheet(dir === 'in' ? { type: 'transfer', to: 'savings' } : { type: 'transfer', from: 'savings' })} />}
         {tab === 'txns' && <Transactions month={month} setMonth={setMonth} onEdit={onEdit} />}
         {tab === 'budget' && <Budget month={month} setMonth={setMonth} toast={toast} />}
         {tab === 'more' && <More toast={toast} />}
@@ -121,7 +122,7 @@ export default function App() {
         <TabBtn id="budget" label="বাজেট" icon={<PieChart size={22} />} />
         <TabBtn id="more" label="আরও" icon={<Menu size={22} />} />
       </nav></div>
-      {sheet && <AddSheet editing={sheet.editing} initialType={sheet.type} initialFrom={sheet.from} onClose={closeSheet} onSaved={toast} />}
+      {sheet && <AddSheet editing={sheet.editing} initialType={sheet.type} initialFrom={sheet.from} initialTo={sheet.to} onClose={closeSheet} onSaved={toast} />}
       {showAccounts && <AccountsSheet onClose={() => history.back()} onTransfer={(from?: string) => openSheet({ type: 'transfer', from })} />}
       {exitAsk && (
         <div className="exitpop" onClick={stay}>

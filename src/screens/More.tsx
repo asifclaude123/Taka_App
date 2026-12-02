@@ -9,7 +9,7 @@ import { useState } from 'react'
 import { getTheme, setTheme, type Theme } from '../theme'
 import { haptic, hapticsOn, setHaptics } from '../haptics'
 import { Vibrate } from 'lucide-react'
-const KINDS: Account['kind'][] = ['cash', 'mobile', 'bank', 'card']
+const KINDS: Account['kind'][] = ['cash', 'mobile', 'bank', 'card', 'savings']
 import { balanceOf, fmt } from '../lib'
 
 function Ed({ value, onCommit }: { value: string; onCommit: (v: string) => void }) {

@@ -213,3 +213,7 @@ input, select, textarea { font: inherit; color: inherit; }
 .dots { display: flex; justify-content: center; gap: 6px; margin: -4px 0 4px; }
 .dots i { width: 6px; height: 6px; border-radius: 99px; background: var(--line); transition: all .2s; cursor: pointer; }
 .dots i.on { width: 18px; background: var(--green); }
+.savbtns { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 14px; }
+.savbtns button { height: 40px; border-radius: 999px; font-weight: 800; font-size: 13.5px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+.savbtns button:first-child { background: var(--lime); color: #0F2A1B; }
+.savbtns button:last-child { background: rgba(238,240,226,.12); color: var(--on-forest); border: 1px solid rgba(238,240,226,.2); }
