@@ -11,7 +11,51 @@ concurrency:
   group: pages
   cancel-in-progress: true
 jobs:
+  sync-server:
+    runs-on: ubuntu-latest
+    outputs:
+      url: ${{ steps.deploy.outputs.url }}
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Make sure the workers.dev address exists
+        id: sub
+        run: |
+          API="https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/subdomain"
+          SUB=$(curl -s -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "$API" | jq -r '.result.subdomain // empty')
+          if [ -z "$SUB" ]; then
+            WANT="taka-$(echo "$CLOUDFLARE_ACCOUNT_ID" | cut -c1-8)"
+            curl -s -X PUT -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" -H "Content-Type: application/json" \
+              -d "{\"subdomain\":\"$WANT\"}" "$API" | jq '.success, .errors'
+            SUB=$(curl -s -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "$API" | jq -r '.result.subdomain // empty')
+          fi
+          test -n "$SUB" || { echo "Could not get a workers.dev subdomain"; exit 1; }
+          echo "sub=$SUB" >> "$GITHUB_OUTPUT"
+      - name: Create the database if it does not exist
+        working-directory: worker
+        run: |
+          ID=$(npx -y wrangler@4 d1 list --json | jq -r '.[] | select(.name=="taka-sync") | .uuid')
+          if [ -z "$ID" ]; then
+            npx -y wrangler@4 d1 create taka-sync
+            ID=$(npx -y wrangler@4 d1 list --json | jq -r '.[] | select(.name=="taka-sync") | .uuid')
+          fi
+          test -n "$ID"
+          sed -i "s/__D1_ID__/$ID/" wrangler.toml
+          npx -y wrangler@4 d1 execute taka-sync --remote --file schema.sql
+      - name: Deploy the sync server
+        id: deploy
+        working-directory: worker
+        run: |
+          npx -y wrangler@4 deploy
+          echo "url=https://taka-sync.${{ steps.sub.outputs.sub }}.workers.dev" >> "$GITHUB_OUTPUT"
+
   build:
+    needs: sync-server
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -23,9 +67,11 @@ jobs:
       - run: npm run build
         env:
           BASE_PATH: "/${{ github.event.repository.name }}/"
+          VITE_SYNC_URL: ${{ needs.sync-server.outputs.url }}
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist
+
   deploy:
     needs: build
     runs-on: ubuntu-latest

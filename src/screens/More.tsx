@@ -2,6 +2,7 @@ import { useLiveQuery } from 'dexie-react-hooks'
 import { Download, Plus, Trash2, Upload } from 'lucide-react'
 import { db, uid, type Account } from '../db'
 import { doExport, ImportButton } from '../backup'
+import SyncCard from '../SyncCard'
 import { balanceOf, fmt } from '../lib'
 
 function Ed({ value, onCommit }: { value: string; onCommit: (v: string) => void }) {
@@ -21,6 +22,9 @@ export default function More({ toast }: { toast: (m: string, undo?: () => void) 
   return (
     <div className="screen">
       <div className="top"><h1 className="title">আরও</h1></div>
+
+      <div className="eyebrow"><span>ক্লাউড সিঙ্ক</span></div>
+      <SyncCard toast={toast} />
 
       <div className="eyebrow"><span>অ্যাকাউন্ট</span></div>
       <div className="card list">
@@ -52,7 +56,7 @@ export default function More({ toast }: { toast: (m: string, undo?: () => void) 
         <button className="item" onClick={doExport}><div className="ic"><Download size={17} /></div><div className="grow"><div className="t1">ব্যাকআপ নিন</div><div className="t2">JSON ফাইল, Google Drive-এ রেখে দিন</div></div></button>
         <ImportButton className="item" toast={toast}><div className="ic"><Upload size={17} /></div><div className="grow"><div className="t1">ফাইল থেকে ডেটা আনুন</div><div className="t2">ফাইল ম্যানেজার থেকে JSON বেছে নিন। বর্তমান ডেটা বদলে যাবে</div></div></ImportButton>
       </div>
-      <p className="foot">Taka v{__APP_VERSION__} · সব ডেটা এই ফোনেই থাকে</p>
+      <p className="foot">Taka v{__APP_VERSION__} · ডেটা ফোনে থাকে, সিঙ্ক চালু থাকলে ক্লাউডেও তালাবদ্ধ কপি থাকে</p>
     </div>
   )
 }

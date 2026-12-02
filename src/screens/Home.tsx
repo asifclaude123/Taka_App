@@ -4,6 +4,9 @@ import { balanceOf, fmt, monthLabel, spentByLine, usePlanData } from '../lib'
 import TxnRow from '../TxnRow'
 import { FileUp } from 'lucide-react'
 import { daysSinceBackup, doExport, ImportButton } from '../backup'
+import { useSyncState } from '../sync'
+import { statusText } from '../SyncCard'
+import { Cloud, CloudOff } from 'lucide-react'
 
 export default function Home({ month, onEdit, goBudget, toast }: { month: string; onEdit: (t: Txn) => void; goBudget: () => void; toast: (m: string) => void }) {
   const txnCount = useLiveQuery(() => db.txns.count(), [])
@@ -12,6 +15,7 @@ export default function Home({ month, onEdit, goBudget, toast }: { month: string
   const all = useLiveQuery(() => db.txns.toArray(), []) ?? []
   const recent = useLiveQuery(() => db.txns.orderBy('date').reverse().limit(8).toArray(), []) ?? []
   const pd = usePlanData(month)
+  const sync = useSyncState()
 
   const total = accounts.reduce((s, a) => s + balanceOf(a.id, a.opening, all), 0)
   const mt = pd?.monthTxns ?? []
@@ -22,7 +26,8 @@ export default function Home({ month, onEdit, goBudget, toast }: { month: string
 
   return (
     <div className="screen">
-      <div className="top"><h1 className="title">Taka</h1><span className="muted" style={{ fontSize: 13, fontWeight: 600 }}>{monthLabel(month)}</span></div>
+      <div className="top"><h1 className="title">Taka</h1><div style={{ textAlign: 'right' }}><div className="muted" style={{ fontSize: 13, fontWeight: 600 }}>{monthLabel(month)}</div>
+        {sync.status !== 'off' && <div className="muted" style={{ fontSize: 11.5, display: 'flex', gap: 4, alignItems: 'center', justifyContent: 'flex-end' }}>{sync.status === 'offline' || sync.status === 'error' ? <CloudOff size={12} /> : <Cloud size={12} />}{statusText(sync.status, sync.lastSync)}</div>}</div></div>
       {txnCount === 0 && groupCount === 0 && (
         <div className="card" style={{ padding: 18, marginBottom: 12 }}>
           <div style={{ fontWeight: 800, fontSize: 17 }}>শুরু করুন</div>
@@ -31,10 +36,10 @@ export default function Home({ month, onEdit, goBudget, toast }: { month: string
           <button className="link" style={{ width: '100%', marginTop: 6 }} onClick={goBudget}>নিজে বানাব</button>
         </div>
       )}
-      {(txnCount ?? 0) > 0 && daysSinceBackup() >= 7 && (
+      {(txnCount ?? 0) > 0 && sync.status === 'off' && daysSinceBackup() >= 7 && (
         <button className="card item" style={{ marginBottom: 12 }} onClick={doExport}>
           <div className="ic out"><FileUp size={17} /></div>
-          <div className="grow"><div className="t1">ব্যাকআপ নিন</div><div className="t2">{daysSinceBackup() === Infinity ? 'এখনো কোনো ব্যাকআপ নেওয়া হয়নি' : `${daysSinceBackup()} দিন ধরে ব্যাকআপ নেই`}। ফোন হারালে ডেটা হারাবে।</div></div>
+          <div className="grow"><div className="t1">ব্যাকআপ নিন</div><div className="t2">{daysSinceBackup() === Infinity ? 'এখনো কোনো ব্যাকআপ নেওয়া হয়নি' : `${daysSinceBackup()} দিন ধরে ব্যাকআপ নেই`}। ফোন হারালে ডেটা হারাবে। আরও ট্যাবে ক্লাউড সিঙ্ক চালু করলে আর লাগবে না।</div></div>
         </button>
       )}
       <div className="hero">

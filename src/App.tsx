@@ -3,6 +3,7 @@ import { useLiveQuery } from 'dexie-react-hooks'
 import { Home as HomeIc, List, Plus, PieChart, Menu } from 'lucide-react'
 import { db, ensurePlan, monthOf, seedIfEmpty, todayISO, type Txn } from './db'
 import { NamesCtx, type Names } from './TxnRow'
+import { startSync } from './sync'
 import AddSheet from './AddSheet'
 import Home from './screens/Home'
 import Transactions from './screens/Transactions'
@@ -24,6 +25,7 @@ export default function App() {
       await seedIfEmpty()
       await ensurePlan(monthOf(todayISO()))
       try { await navigator.storage?.persist?.() } catch { /* not supported */ }
+      startSync()
       setReady(true)
     })()
   }, [])
