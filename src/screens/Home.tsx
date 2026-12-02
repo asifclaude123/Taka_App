@@ -2,8 +2,12 @@ import { useLiveQuery } from 'dexie-react-hooks'
 import { db, type Txn } from '../db'
 import { balanceOf, fmt, monthLabel, spentByLine, usePlanData } from '../lib'
 import TxnRow from '../TxnRow'
+import { FileUp } from 'lucide-react'
+import { daysSinceBackup, doExport, ImportButton } from '../backup'
 
-export default function Home({ month, onEdit, goBudget }: { month: string; onEdit: (t: Txn) => void; goBudget: () => void }) {
+export default function Home({ month, onEdit, goBudget, toast }: { month: string; onEdit: (t: Txn) => void; goBudget: () => void; toast: (m: string) => void }) {
+  const txnCount = useLiveQuery(() => db.txns.count(), [])
+  const groupCount = useLiveQuery(() => db.groups.count(), [])
   const accounts = useLiveQuery(() => db.accounts.orderBy('order').toArray(), []) ?? []
   const all = useLiveQuery(() => db.txns.toArray(), []) ?? []
   const recent = useLiveQuery(() => db.txns.orderBy('date').reverse().limit(8).toArray(), []) ?? []
@@ -19,6 +23,20 @@ export default function Home({ month, onEdit, goBudget }: { month: string; onEdi
   return (
     <div className="screen">
       <div className="top"><h1 className="title">Taka</h1><span className="muted" style={{ fontSize: 13, fontWeight: 600 }}>{monthLabel(month)}</span></div>
+      {txnCount === 0 && groupCount === 0 && (
+        <div className="card" style={{ padding: 18, marginBottom: 12 }}>
+          <div style={{ fontWeight: 800, fontSize: 17 }}>শুরু করুন</div>
+          <p className="muted" style={{ margin: '4px 0 12px', fontSize: 14 }}>আপনার বাজেট প্ল্যান বা আগের ব্যাকআপের JSON ফাইল থাকলে এক ট্যাপে লোড করুন। না থাকলে বাজেট ট্যাবে নিজে বানান।</p>
+          <ImportButton className="primary" toast={toast}><span style={{ display: 'inline-flex', gap: 8, alignItems: 'center' }}><FileUp size={18} /> ফাইল থেকে প্ল্যান আনুন</span></ImportButton>
+          <button className="link" style={{ width: '100%', marginTop: 6 }} onClick={goBudget}>নিজে বানাব</button>
+        </div>
+      )}
+      {(txnCount ?? 0) > 0 && daysSinceBackup() >= 7 && (
+        <button className="card item" style={{ marginBottom: 12 }} onClick={doExport}>
+          <div className="ic out"><FileUp size={17} /></div>
+          <div className="grow"><div className="t1">ব্যাকআপ নিন</div><div className="t2">{daysSinceBackup() === Infinity ? 'এখনো কোনো ব্যাকআপ নেওয়া হয়নি' : `${daysSinceBackup()} দিন ধরে ব্যাকআপ নেই`}। ফোন হারালে ডেটা হারাবে।</div></div>
+        </button>
+      )}
       <div className="hero">
         <div className="lab">মোট ব্যালেন্স</div>
         <div className="big">{fmt(total)}</div>

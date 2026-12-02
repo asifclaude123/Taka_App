@@ -1,7 +1,7 @@
-import { useRef } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { Download, Plus, Trash2, Upload } from 'lucide-react'
-import { db, exportAll, importAll, todayISO, uid, type Account } from '../db'
+import { db, uid, type Account } from '../db'
+import { doExport, ImportButton } from '../backup'
 import { balanceOf, fmt } from '../lib'
 
 function Ed({ value, onCommit }: { value: string; onCommit: (v: string) => void }) {
@@ -12,26 +12,7 @@ export default function More({ toast }: { toast: (m: string, undo?: () => void) 
   const accounts = useLiveQuery(() => db.accounts.orderBy('order').toArray(), []) ?? []
   const origins = useLiveQuery(() => db.origins.orderBy('order').toArray(), []) ?? []
   const all = useLiveQuery(() => db.txns.toArray(), []) ?? []
-  const file = useRef<HTMLInputElement>(null)
 
-  const doExport = async () => {
-    const data = await exportAll()
-    const blob = new Blob([JSON.stringify(data, null, 1)], { type: 'application/json' })
-    const name = `taka-backup-${todayISO()}.json`
-    const f = new File([blob], name, { type: 'application/json' })
-    localStorage.setItem('taka-last-backup', todayISO())
-    if (navigator.canShare?.({ files: [f] })) {
-      try { await navigator.share({ files: [f], title: name }); return } catch { /* fall through to download */ }
-    }
-    const a = document.createElement('a')
-    a.href = URL.createObjectURL(blob); a.download = name; a.click()
-    setTimeout(() => URL.revokeObjectURL(a.href), 2000)
-    localStorage.setItem('taka-last-backup', todayISO())
-  }
-  const doImport = async (f: File) => {
-    try { await importAll(JSON.parse(await f.text())); toast('ব্যাকআপ থেকে সব ফিরিয়ে আনা হলো') }
-    catch (e) { toast(e instanceof Error ? e.message : 'ফাইলটা পড়া যায়নি') }
-  }
   const delAccount = async (a: Account) => {
     if (all.some(t => t.accountId === a.id || t.toAccountId === a.id)) { await db.accounts.update(a.id, { archived: !a.archived }); return toast(a.archived ? `${a.name} আবার চালু` : `${a.name} লুকানো হলো (লেনদেন আছে)`) }
     await db.accounts.delete(a.id); toast(`${a.name} বাদ দেওয়া হলো`, () => db.accounts.put(a))
@@ -69,8 +50,7 @@ export default function More({ toast }: { toast: (m: string, undo?: () => void) 
       <div className="eyebrow"><span>ব্যাকআপ</span></div>
       <div className="card list">
         <button className="item" onClick={doExport}><div className="ic"><Download size={17} /></div><div className="grow"><div className="t1">ব্যাকআপ নিন</div><div className="t2">JSON ফাইল, Google Drive-এ রেখে দিন</div></div></button>
-        <button className="item" onClick={() => file.current?.click()}><div className="ic"><Upload size={17} /></div><div className="grow"><div className="t1">ব্যাকআপ থেকে ফেরত আনুন</div><div className="t2">বর্তমান সব ডেটা বদলে যাবে</div></div></button>
-        <input ref={file} type="file" accept="application/json,.json" hidden onChange={e => { const f = e.target.files?.[0]; if (f) doImport(f); e.target.value = '' }} />
+        <ImportButton className="item" toast={toast}><div className="ic"><Upload size={17} /></div><div className="grow"><div className="t1">ফাইল থেকে ডেটা আনুন</div><div className="t2">ফাইল ম্যানেজার থেকে JSON বেছে নিন। বর্তমান ডেটা বদলে যাবে</div></div></ImportButton>
       </div>
       <p className="foot">Taka v{__APP_VERSION__} · সব ডেটা এই ফোনেই থাকে</p>
     </div>
