@@ -17,7 +17,7 @@ export default function TxnRow({ t, onClick, showDate }: { t: Txn; onClick: () =
   const title = txnTitle(t, n)
   const line = n.lines.get(t.budgetLineId ?? '')
   const group = line ? n.groups.get(line.groupId)?.name : undefined
-  const sub = [showDate ? dayLabel(t.date) : null, group, t.type !== 'transfer' ? n.accounts.get(t.accountId)?.name : null, n.origins.get(t.originId ?? '')?.name, t.note].filter(Boolean).join(' · ')
+  const sub = [showDate ? dayLabel(t.date) : null, group, t.type !== 'transfer' ? n.accounts.get(t.accountId)?.name : null, t.note].filter(Boolean).join(' · ')
   return (
     <button className="item" onClick={onClick}>
       <div className={'ic' + (t.type === 'expense' ? ' out' : '')}>

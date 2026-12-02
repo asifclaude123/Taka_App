@@ -3,6 +3,8 @@ import { Download, Plus, Trash2, Upload } from 'lucide-react'
 import { db, uid, type Account } from '../db'
 import { doExport, ImportButton } from '../backup'
 import SyncCard from '../SyncCard'
+import { AccIcon } from '../AccIcon'
+const KINDS: Account['kind'][] = ['cash', 'mobile', 'bank', 'card']
 import { balanceOf, fmt } from '../lib'
 
 function Ed({ value, onCommit }: { value: string; onCommit: (v: string) => void }) {
@@ -11,7 +13,6 @@ function Ed({ value, onCommit }: { value: string; onCommit: (v: string) => void 
 
 export default function More({ toast }: { toast: (m: string, undo?: () => void) => void }) {
   const accounts = useLiveQuery(() => db.accounts.orderBy('order').toArray(), []) ?? []
-  const origins = useLiveQuery(() => db.origins.orderBy('order').toArray(), []) ?? []
   const all = useLiveQuery(() => db.txns.toArray(), []) ?? []
 
   const delAccount = async (a: Account) => {
@@ -30,7 +31,10 @@ export default function More({ toast }: { toast: (m: string, undo?: () => void) 
       <div className="card list">
         {accounts.map(a => (
           <div key={a.id} className="lrow" style={{ opacity: a.archived ? .5 : 1 }}>
-            <Ed value={a.name} onCommit={name => db.accounts.update(a.id, { name })} />
+            <div style={{ display: 'flex', gap: 8, alignItems: 'center', minWidth: 0 }}>
+              <button className="iconbtn" style={{ color: 'var(--green-ink)', background: 'var(--track)' }} aria-label="ধরন বদলান" onClick={() => db.accounts.update(a.id, { kind: KINDS[(KINDS.indexOf(a.kind) + 1) % KINDS.length] })}><AccIcon kind={a.kind} size={15} /></button>
+              <Ed value={a.name} onCommit={name => db.accounts.update(a.id, { name })} />
+            </div>
             <span className="amt">{fmt(balanceOf(a.id, a.opening, all))}</span>
             <button className="iconbtn" onClick={() => delAccount(a)} aria-label="বাদ দিন"><Trash2 size={15} /></button>
             <div className="meta">শুরুর ব্যালেন্স ৳<input className="ed" style={{ width: 90, margin: 0 }} inputMode="decimal" defaultValue={a.opening / 100} key={a.opening}
@@ -38,17 +42,6 @@ export default function More({ toast }: { toast: (m: string, undo?: () => void) 
           </div>
         ))}
         <button className="addrow" onClick={() => db.accounts.add({ id: uid(), name: 'নতুন অ্যাকাউন্ট', kind: 'cash', opening: 0, order: accounts.length })}><Plus size={16} /> অ্যাকাউন্ট যোগ করুন</button>
-      </div>
-
-      <div className="eyebrow"><span>খরচের উৎস (Origin)</span></div>
-      <div className="card list">
-        {origins.map(o => (
-          <div key={o.id} className="lrow" style={{ gridTemplateColumns: '1fr 28px' }}>
-            <Ed value={o.name} onCommit={name => db.origins.update(o.id, { name })} />
-            <button className="iconbtn" onClick={async () => { await db.origins.delete(o.id); toast(`${o.name} বাদ`, () => db.origins.put(o)) }} aria-label="বাদ দিন"><Trash2 size={15} /></button>
-          </div>
-        ))}
-        <button className="addrow" onClick={() => db.origins.add({ id: uid(), name: 'নতুন উৎস', order: origins.length })}><Plus size={16} /> উৎস যোগ করুন</button>
       </div>
 
       <div className="eyebrow"><span>ব্যাকআপ</span></div>

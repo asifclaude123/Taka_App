@@ -1,38 +1,46 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
-import { Delete } from 'lucide-react'
+import { ArrowDown, ArrowUpDown, CalendarDays, Check, Delete, Trash2, X } from 'lucide-react'
 import { db, ensurePlan, monthOf, todayISO, uid, type Txn, type TxnType } from './db'
-import { usePlanData } from './lib'
+import { balanceOf, dayLabel, fmt, usePlanData } from './lib'
+import { AccIcon } from './AccIcon'
 
-interface Props { editing?: Txn; onClose: () => void; onSaved: (msg: string, undo?: () => void) => void }
+interface Props { editing?: Txn; initialType?: TxnType; initialFrom?: string; onClose: () => void; onSaved: (msg: string, undo?: () => void) => void }
 
-export default function AddSheet({ editing, onClose, onSaved }: Props) {
-  const [type, setType] = useState<TxnType>(editing?.type ?? 'expense')
+export default function AddSheet({ editing, initialType, initialFrom, onClose, onSaved }: Props) {
+  const [type, setType] = useState<TxnType>(editing?.type ?? initialType ?? 'expense')
   const [amount, setAmount] = useState(editing ? String(editing.amount / 100) : '')
   const [date, setDate] = useState(editing?.date ?? todayISO())
   const [lineId, setLineId] = useState<string | undefined>(editing?.budgetLineId)
   const [incomeId, setIncomeId] = useState<string | undefined>(editing?.incomeSourceId)
-  const [accountId, setAccountId] = useState<string | undefined>(editing?.accountId)
-  const [toAccountId, setToAccountId] = useState<string | undefined>(editing?.toAccountId)
-  const [originId, setOriginId] = useState<string | undefined>(editing?.originId)
+  const [fromId, setFromId] = useState<string | undefined>(editing?.type === 'transfer' ? editing.accountId : initialFrom)
+  const [toId, setToId] = useState<string | undefined>(editing?.toAccountId)
   const [note, setNote] = useState(editing?.note ?? '')
-  const [more, setMore] = useState(!!editing)
+  const [picked, setPicked] = useState(!!editing) // a category was chosen, so the note box shows
+  const [askAccount, setAskAccount] = useState(false)
+  const dateRef = useRef<HTMLInputElement>(null)
 
   const month = monthOf(date)
   useEffect(() => { ensurePlan(month) }, [month])
   const pd = usePlanData(month)
   const accounts = useLiveQuery(() => db.accounts.orderBy('order').filter(a => !a.archived).toArray(), []) ?? []
-  const origins = useLiveQuery(() => db.origins.orderBy('order').toArray(), []) ?? []
-  const lastAcc = useLiveQuery(async () => (await db.txns.orderBy('date').last())?.accountId, [])
+  const allTxns = useLiveQuery(() => db.txns.toArray(), []) ?? []
+  const lastAcc = useMemo(() => [...allTxns].sort((a, b) => b.createdAt - a.createdAt).find(t => t.type === type)?.accountId, [allTxns, type])
 
-  useEffect(() => { if (!accountId && accounts.length) setAccountId(lastAcc ?? accounts[0].id) }, [accounts, lastAcc, accountId])
+  // Transfer defaults: from the last-used account, to the next one
+  useEffect(() => {
+    if (type !== 'transfer' || !accounts.length) return
+    if (!fromId) setFromId(accounts[0].id)
+  }, [type, accounts, fromId])
+  useEffect(() => {
+    if (type === 'transfer' && fromId && (!toId || toId === fromId)) setToId(accounts.find(a => a.id !== fromId)?.id)
+  }, [type, fromId, toId, accounts])
 
   const groups = pd?.groups ?? []
   const lines = pd?.lines ?? []
   const incomes = pd?.incomes ?? []
   const paisa = Math.round((parseFloat(amount) || 0) * 100)
-
-  const canSave = paisa > 0 && !!accountId && (type !== 'transfer' || (!!toAccountId && toAccountId !== accountId))
+  const canSave = paisa > 0 && (type !== 'transfer' || (!!fromId && !!toId && fromId !== toId))
 
   const press = (k: string) => {
     if (k === 'del') return setAmount(a => a.slice(0, -1))
@@ -42,21 +50,28 @@ export default function AddSheet({ editing, onClose, onSaved }: Props) {
     setAmount(a => (a === '0' && k !== '.' ? k : a + k))
   }
 
-  const save = async () => {
-    if (!canSave) return
+  const commit = async (accountId: string) => {
     const now = Date.now()
     const t: Txn = {
-      id: editing?.id ?? uid(), type, amount: paisa, accountId: accountId!, date, note: note.trim() || undefined,
+      id: editing?.id ?? uid(), type, amount: paisa, date, note: note.trim() || undefined,
+      accountId: type === 'transfer' ? fromId! : accountId,
+      toAccountId: type === 'transfer' ? toId : undefined,
       budgetLineId: type === 'expense' ? lineId : undefined,
       incomeSourceId: type === 'income' ? incomeId : undefined,
-      toAccountId: type === 'transfer' ? toAccountId : undefined,
-      originId: type === 'expense' ? originId : undefined,
       createdAt: editing?.createdAt ?? now, updatedAt: now,
     }
     const before = editing
     await db.txns.put(t)
-    onSaved(editing ? 'আপডেট হয়েছে' : 'সেভ হয়েছে', async () => { if (before) await db.txns.put(before); else await db.txns.delete(t.id) })
+    const acc = accounts.find(a => a.id === t.accountId)?.name ?? ''
+    const msg = type === 'transfer' ? `${fmt(paisa)} ট্রান্সফার হলো` : type === 'expense' ? `${fmt(paisa)} খরচ, ${acc} থেকে` : `${fmt(paisa)} আয়, ${acc}-এ`
+    onSaved(editing ? 'আপডেট হয়েছে' : msg, async () => { if (before) await db.txns.put(before); else await db.txns.delete(t.id) })
     onClose()
+  }
+
+  const save = () => {
+    if (!canSave) return
+    if (type === 'transfer') return commit(fromId!)
+    setAskAccount(true)
   }
 
   const remove = async () => {
@@ -67,8 +82,8 @@ export default function AddSheet({ editing, onClose, onSaved }: Props) {
     onClose()
   }
 
-  // Quick pick: when a line is tapped with amount filled and not in "more" mode, save immediately (3-tap flow)
-  const pickLine = (id: string) => { setLineId(id === lineId ? undefined : id) }
+  const pickCat = (set: () => void) => { set(); setPicked(true) }
+  const swap = () => { const f = fromId; setFromId(toId); setToId(f) }
 
   const display = useMemo(() => {
     if (!amount) return '৳0'
@@ -76,87 +91,108 @@ export default function AddSheet({ editing, onClose, onSaved }: Props) {
     return '৳' + new Intl.NumberFormat('en-IN').format(Number(i || 0)) + (d !== undefined ? '.' + d : '')
   }, [amount])
 
+  const catName = type === 'expense' ? (lineId ? lines.find(l => l.id === lineId)?.name : 'Unplanned') : type === 'income' ? (incomeId ? incomes.find(i => i.id === incomeId)?.name : 'অন্যান্য আয়') : ''
+  const notePlaceholder = type === 'transfer' ? 'নোট (ঐচ্ছিক), যেমন: মাসের খরচের জন্য' : `${catName} নিয়ে নোট (ঐচ্ছিক)${type === 'expense' ? ', যেমন: খালুর জন্য পাঞ্জাবি' : ''}`
+
+  const AccRow = ({ value, onPick, exclude }: { value?: string; onPick: (id: string) => void; exclude?: string }) => (
+    <div className="accgrid">
+      {accounts.filter(a => a.id !== exclude).map(a => (
+        <button key={a.id} className={'acc' + (value === a.id ? ' on' : '')} onClick={() => onPick(a.id)}>
+          <AccIcon kind={a.kind} size={16} /><span>{a.name}</span>
+        </button>
+      ))}
+    </div>
+  )
+
   return (
     <>
       <div className="scrim" onClick={onClose} />
-      <div className="sheet" role="dialog" aria-label="লেনদেন যোগ করুন">
+      <div className="sheet" role="dialog" aria-label="লেনদেন">
         <div className="grab" />
         <div className="sheet-head">
-          <button className="link" onClick={onClose}>বাতিল</button>
-          <h3>{editing ? 'এডিট' : 'নতুন লেনদেন'}</h3>
-          <button className="link" onClick={save} disabled={!canSave} style={{ opacity: canSave ? 1 : .35 }}>সেভ</button>
-        </div>
-        <div className="seg">
-          {(['expense', 'income', 'transfer'] as TxnType[]).map(k => (
-            <button key={k} className={type === k ? 'on' : ''} onClick={() => setType(k)}>{k === 'expense' ? 'খরচ' : k === 'income' ? 'আয়' : 'ট্রান্সফার'}</button>
-          ))}
-        </div>
-        <div className={'amount-display ' + (type === 'expense' ? 'out' : type === 'income' ? 'in' : '')}>{display}</div>
-        <div className="sheet-mid">
-
-        {type === 'expense' && (
-          <div>
-            {groups.map(g => (
-              <div key={g.id}>
-                <div className="glabel">{g.name}</div>
-                <div className="chips">
-                  {lines.filter(l => l.groupId === g.id).map(l => (
-                    <button key={l.id} className={'chip' + (lineId === l.id ? ' on' : '')} onClick={() => pickLine(l.id)}>{l.name}</button>
-                  ))}
-                </div>
-              </div>
+          <button className="iconbtn big" onClick={onClose} aria-label="বাতিল"><X size={22} /></button>
+          <div className="seg" style={{ flex: 1, margin: '0 8px' }}>
+            {(['expense', 'income', 'transfer'] as TxnType[]).map(k => (
+              <button key={k} className={type === k ? 'on' : ''} onClick={() => { setType(k); setPicked(!!editing) }}>{k === 'expense' ? 'খরচ' : k === 'income' ? 'আয়' : 'ট্রান্সফার'}</button>
             ))}
-            <div className="glabel">বাজেটের বাইরে</div>
-            <div className="chips"><button className={'chip' + (!lineId ? ' on' : '')} onClick={() => setLineId(undefined)}>Unplanned</button></div>
           </div>
-        )}
-        {type === 'income' && (
-          <div>
+          {editing ? <button className="iconbtn big danger-ic" onClick={remove} aria-label="ডিলিট"><Trash2 size={20} /></button> : <span style={{ width: 40 }} />}
+        </div>
+
+        <div className="sheet-mid">
+          {type === 'expense' && groups.map(g => (
+            <div key={g.id}>
+              <div className="glabel">{g.name}</div>
+              <div className="chips">
+                {lines.filter(l => l.groupId === g.id).map(l => (
+                  <button key={l.id} className={'chip' + (lineId === l.id && picked ? ' on' : '')} onClick={() => pickCat(() => setLineId(l.id))}>{l.name}</button>
+                ))}
+              </div>
+            </div>
+          ))}
+          {type === 'expense' && (<>
+            <div className="glabel">বাজেটের বাইরে</div>
+            <div className="chips"><button className={'chip' + (!lineId && picked ? ' on' : '')} onClick={() => pickCat(() => setLineId(undefined))}>Unplanned</button></div>
+          </>)}
+          {type === 'income' && (<>
             <div className="glabel">আয়ের উৎস</div>
             <div className="chips">
-              {incomes.map(i => <button key={i.id} className={'chip' + (incomeId === i.id ? ' on' : '')} onClick={() => setIncomeId(incomeId === i.id ? undefined : i.id)}>{i.name}</button>)}
-              <button className={'chip' + (!incomeId ? ' on' : '')} onClick={() => setIncomeId(undefined)}>অন্যান্য</button>
+              {incomes.map(i => <button key={i.id} className={'chip' + (incomeId === i.id && picked ? ' on' : '')} onClick={() => pickCat(() => setIncomeId(i.id))}>{i.name}</button>)}
+              <button className={'chip' + (!incomeId && picked ? ' on' : '')} onClick={() => pickCat(() => setIncomeId(undefined))}>অন্যান্য</button>
+            </div>
+          </>)}
+          {type === 'transfer' && (
+            <div className="xfer">
+              <div className="glabel">যেখান থেকে</div>
+              <AccRow value={fromId} onPick={setFromId} />
+              <div style={{ display: 'flex', justifyContent: 'center', margin: '6px 0' }}>
+                <button className="iconbtn big" onClick={swap} aria-label="উল্টে দিন"><ArrowUpDown size={20} /></button>
+              </div>
+              <div className="glabel" style={{ marginTop: 0 }}>যেখানে</div>
+              <AccRow value={toId} onPick={setToId} exclude={fromId} />
+            </div>
+          )}
+          {(picked || type === 'transfer') && (
+            <input className="note" value={note} placeholder={notePlaceholder} onChange={e => setNote(e.target.value)} />
+          )}
+        </div>
+
+        <div className="sheet-bottom">
+          <div className="amt-row">
+            <button className="datechip" onClick={() => dateRef.current?.showPicker?.() ?? dateRef.current?.click()} aria-label="তারিখ বদলান">
+              <CalendarDays size={14} /> {date === todayISO() ? 'আজ' : dayLabel(date)}
+            </button>
+            <input ref={dateRef} type="date" value={date} max={todayISO()} onChange={e => setDate(e.target.value || todayISO())} className="hidden-date" />
+            <div className={'amount-display ' + (type === 'expense' ? 'out' : type === 'income' ? 'in' : '')}>{display}</div>
+            <span style={{ width: 64 }} />
+          </div>
+          <div className="pad">
+            {['1', '2', '3', '4', '5', '6', '7', '8', '9', '.', '0', 'del'].map(k => (
+              <button key={k} onClick={() => press(k)} aria-label={k === 'del' ? 'মুছুন' : k}>{k === 'del' ? <Delete size={22} /> : k}</button>
+            ))}
+          </div>
+          <button className="primary" disabled={!canSave} onClick={save}><Check size={20} style={{ verticalAlign: -4, marginRight: 6 }} />সেভ</button>
+        </div>
+
+        {askAccount && (
+          <div className="pop-wrap" onClick={() => setAskAccount(false)}>
+            <div className="pop" onClick={e => e.stopPropagation()}>
+              <div className="pop-head">
+                {type === 'expense' ? <><ArrowDown size={16} style={{ transform: 'rotate(180deg)' }} /> কোথা থেকে গেল?</> : <><ArrowDown size={16} /> কোন অ্যাকাউন্টে এলো?</>}
+                <b className="num" style={{ marginLeft: 'auto' }}>{display}</b>
+              </div>
+              <div className="accgrid">
+                {accounts.map(a => (
+                  <button key={a.id} className={'acc big' + ((editing?.accountId ?? lastAcc) === a.id ? ' last' : '')} onClick={() => commit(a.id)}>
+                    <AccIcon kind={a.kind} size={18} />
+                    <span>{a.name}</span>
+                    <small className="num">{fmt(balanceOf(a.id, a.opening, allTxns))}</small>
+                  </button>
+                ))}
+              </div>
             </div>
           </div>
         )}
-
-        <div className="glabel">{type === 'transfer' ? 'যেখান থেকে' : 'অ্যাকাউন্ট'}</div>
-        <div className="chips">
-          {accounts.map(a => <button key={a.id} className={'chip' + (accountId === a.id ? ' on' : '')} onClick={() => setAccountId(a.id)}>{a.name}</button>)}
-        </div>
-        {type === 'transfer' && (<>
-          <div className="glabel">যেখানে</div>
-          <div className="chips">
-            {accounts.filter(a => a.id !== accountId).map(a => <button key={a.id} className={'chip' + (toAccountId === a.id ? ' on' : '')} onClick={() => setToAccountId(a.id)}>{a.name}</button>)}
-          </div>
-        </>)}
-
-        {!more && <button className="link" style={{ marginTop: 8 }} onClick={() => setMore(true)}>+ তারিখ, নোট, উৎস</button>}
-        {more && (
-          <div className="card list" style={{ marginTop: 12 }}>
-            <div className="field"><label>তারিখ</label><input type="date" value={date} onChange={e => setDate(e.target.value || todayISO())} /></div>
-            <div className="field"><label>নোট</label><input value={note} placeholder="ঐচ্ছিক" onChange={e => setNote(e.target.value)} /></div>
-            {type === 'expense' && (
-              <div className="field"><label>Origin</label>
-                <select value={originId ?? ''} onChange={e => setOriginId(e.target.value || undefined)}>
-                  <option value="">কিছু না</option>
-                  {origins.map(o => <option key={o.id} value={o.id}>{o.name}</option>)}
-                </select>
-              </div>
-            )}
-          </div>
-        )}
-
-        </div>
-        <div className="sheet-bottom">
-        <div className="pad">
-          {['1', '2', '3', '4', '5', '6', '7', '8', '9', '.', '0', 'del'].map(k => (
-            <button key={k} onClick={() => press(k)} aria-label={k === 'del' ? 'মুছুন' : k}>{k === 'del' ? <Delete size={22} /> : k}</button>
-          ))}
-        </div>
-        <button className="primary" disabled={!canSave} onClick={save}>সেভ করুন</button>
-        {editing && <button className="danger" onClick={remove}>ডিলিট</button>}
-        </div>
       </div>
     </>
   )

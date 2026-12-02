@@ -2,8 +2,7 @@ import { useLiveQuery } from 'dexie-react-hooks'
 import { db, monthOf, type Txn } from './db'
 
 const nf = new Intl.NumberFormat('en-IN', { maximumFractionDigits: 2 })
-export const fmt = (paisa: number) => `৳${nf.format(Math.round(paisa) / 100)}`
-export const fmtSigned = (paisa: number) => (paisa < 0 ? '−' : '') + fmt(Math.abs(paisa))
+export const fmt = (paisa: number) => (paisa < 0 ? '−' : '') + `৳${nf.format(Math.abs(Math.round(paisa)) / 100)}`
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
 export const monthLabel = (m: string) => `${MONTHS[Number(m.slice(5, 7)) - 1]} ${m.slice(0, 4)}`

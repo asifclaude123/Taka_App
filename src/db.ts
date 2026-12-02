@@ -66,7 +66,8 @@ export async function seedIfEmpty() {
     await db.accounts.bulkAdd([
       { id: uid(), name: 'Cash', kind: 'cash', opening: 0, order: 0 },
       { id: uid(), name: 'bKash', kind: 'mobile', opening: 0, order: 1 },
-      { id: uid(), name: 'Bank', kind: 'bank', opening: 0, order: 2 },
+      { id: uid(), name: 'Nagad', kind: 'mobile', opening: 0, order: 2 },
+      { id: uid(), name: 'Bank', kind: 'bank', opening: 0, order: 3 },
     ])
     await db.origins.bulkAdd(['Personal', 'Family', 'Office', 'Client', 'Gift'].map((name, order) => ({ id: uid(), name, order })))
     // Personal numbers are never shipped in code: import them from a backup file (More > Restore).

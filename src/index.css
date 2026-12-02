@@ -136,3 +136,39 @@ input, select, textarea { font: inherit; color: inherit; }
 
 .spin { animation: spin 1s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg) } }
+
+/* add sheet v2 */
+.iconbtn.big { width: 40px; height: 40px; border-radius: 12px; }
+.danger-ic { color: var(--expense); }
+.note { width: 100%; margin-top: 14px; border: 1px solid var(--line); background: var(--white); border-radius: 12px; padding: 12px 14px; font-size: 15px; outline: none; animation: fade .2s; }
+.note:focus { box-shadow: 0 0 0 2px var(--green); border-color: transparent; }
+.amt-row { display: flex; align-items: center; justify-content: space-between; }
+.datechip { display: inline-flex; align-items: center; gap: 5px; height: 30px; padding: 0 10px; border-radius: 999px; background: var(--card); border: 1px solid var(--line); font-size: 12.5px; font-weight: 700; color: var(--muted); width: 64px; justify-content: center; white-space: nowrap; }
+.hidden-date { position: absolute; opacity: 0; pointer-events: none; width: 1px; height: 1px; }
+.accgrid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
+.acc { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-radius: 14px; background: var(--white); border: 1px solid var(--line); font-weight: 700; font-size: 14px; min-height: 46px; text-align: left; }
+.acc svg { color: var(--green-ink); flex: none; }
+.acc span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.acc.on { background: var(--forest); color: var(--lime); border-color: var(--forest); }
+.acc.on svg { color: var(--lime); }
+.acc.big { flex-direction: column; align-items: flex-start; gap: 2px; min-height: 72px; }
+.acc.big small { font-size: 12px; font-weight: 600; color: var(--muted); }
+.acc.last { border: 2px solid var(--green); }
+.pop-wrap { position: absolute; inset: 0; background: rgba(10,20,14,.32); display: flex; align-items: flex-end; border-radius: 24px 24px 0 0; z-index: 5; animation: fadeIn .15s; }
+.pop { width: 100%; background: var(--bg); border-radius: 20px 20px 0 0; padding: 14px 16px calc(16px + var(--safe-b)); animation: up .22s cubic-bezier(.2,.9,.3,1.05); }
+.pop-head { display: flex; align-items: center; gap: 6px; font-weight: 800; font-size: 15px; margin-bottom: 12px; }
+.sheet { position: fixed; }
+.sheet-head .seg button { padding: 8px 4px; }
+.accstrip { display: flex; gap: 8px; overflow-x: auto; padding: 2px 2px 4px; margin: 0 -16px; padding-left: 16px; padding-right: 16px; scrollbar-width: none; }
+.accstrip::-webkit-scrollbar { display: none; }
+.acccard { flex: none; min-width: 118px; background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 10px 12px; text-align: left; }
+.acccard .r1 { display: flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 700; color: var(--muted); }
+.acccard .r1 svg { color: var(--green-ink); }
+.acccard b { display: block; font-size: 16px; margin-top: 4px; font-variant-numeric: tabular-nums; }
+.acccard.xbtn { display: grid; place-items: center; min-width: 76px; color: var(--green); font-weight: 800; font-size: 12px; gap: 2px; }
+/* compact account pickers: one row of four */
+.accgrid { grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.acc { flex-direction: column; align-items: center; justify-content: center; gap: 4px; padding: 8px 4px; min-height: 58px; font-size: 12.5px; text-align: center; border-radius: 12px; }
+.acc span { width: 100%; text-align: center; }
+.acc.big { align-items: center; min-height: 70px; gap: 2px; }
+.acc.big small { font-size: 11px; }

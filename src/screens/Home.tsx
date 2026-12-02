@@ -6,9 +6,10 @@ import { FileUp } from 'lucide-react'
 import { daysSinceBackup, doExport, ImportButton } from '../backup'
 import { useSyncState } from '../sync'
 import { statusText } from '../SyncCard'
-import { Cloud, CloudOff } from 'lucide-react'
+import { ArrowLeftRight, Cloud, CloudOff } from 'lucide-react'
+import { AccIcon } from '../AccIcon'
 
-export default function Home({ month, onEdit, goBudget, toast }: { month: string; onEdit: (t: Txn) => void; goBudget: () => void; toast: (m: string) => void }) {
+export default function Home({ month, onEdit, goBudget, toast, onTransfer }: { month: string; onEdit: (t: Txn) => void; goBudget: () => void; toast: (m: string) => void; onTransfer: (from?: string) => void }) {
   const txnCount = useLiveQuery(() => db.txns.count(), [])
   const groupCount = useLiveQuery(() => db.groups.count(), [])
   const accounts = useLiveQuery(() => db.accounts.orderBy('order').toArray(), []) ?? []
@@ -50,6 +51,17 @@ export default function Home({ month, onEdit, goBudget, toast }: { month: string
           <div><span>এই মাসে খরচ</span><b>{fmt(spent)}</b></div>
           <div><span>প্ল্যান সেভিংস</span><b>{fmt(planned)}</b></div>
         </div>
+      </div>
+
+      <div className="eyebrow"><span>অ্যাকাউন্ট</span></div>
+      <div className="accstrip">
+        {accounts.filter(a => !a.archived).map(a => (
+          <button key={a.id} className="acccard" onClick={() => onTransfer(a.id)} aria-label={`${a.name} থেকে ট্রান্সফার`}>
+            <div className="r1"><AccIcon kind={a.kind} size={14} />{a.name}</div>
+            <b>{fmt(balanceOf(a.id, a.opening, all))}</b>
+          </button>
+        ))}
+        <button className="acccard xbtn" onClick={() => onTransfer()} aria-label="ট্রান্সফার"><ArrowLeftRight size={20} />ট্রান্সফার</button>
       </div>
 
       <div className="eyebrow"><span>বাজেট</span><button onClick={goBudget}>সব দেখুন</button></div>

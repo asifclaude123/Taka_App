@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Check, ChevronLeft, ChevronRight, Plus, Trash2 } from 'lucide-react'
+import { Check, ChevronLeft, ChevronRight, Copy, Plus, Trash2 } from 'lucide-react'
 import { db, ensurePlan, shiftMonth, todayISO, uid, monthOf, type BudgetGroup, type BudgetLine, type IncomeSource } from '../db'
 import { fmt, monthLabel, spentByLine, usePlanData } from '../lib'
 
@@ -162,7 +162,7 @@ export default function Budget({ month, setMonth, toast }: { month: string; setM
           )
         })}
         <button className="card addrow" style={{ marginTop: 12, justifyContent: 'center' }} onClick={addGroup}><Plus size={16} /> নতুন গ্রুপ</button>
-        <button className="primary" style={{ background: 'transparent', color: 'var(--ink)', border: '1px solid var(--line)' }} onClick={copyNext}>প্ল্যান পরের মাসে কপি করুন</button>
+        <button className="primary" style={{ background: 'transparent', color: 'var(--ink)', border: '1px solid var(--line)' }} onClick={copyNext}><Copy size={17} style={{ verticalAlign: -3, marginRight: 6 }} />পরের মাসে কপি করুন</button>
         <p className="foot">যেকোনো নাম বা টাকায় ট্যাপ করে বদলান। মোট আর সেভিংস নিজে হিসাব হয়।</p>
       </>)}
     </div>

@@ -15,7 +15,7 @@ type Tab = 'home' | 'txns' | 'budget' | 'more'
 export default function App() {
   const [tab, setTab] = useState<Tab>('home')
   const [month, setMonth] = useState(monthOf(todayISO()))
-  const [sheet, setSheet] = useState<{ editing?: Txn } | null>(null)
+  const [sheet, setSheet] = useState<{ editing?: Txn; type?: 'expense' | 'income' | 'transfer'; from?: string } | null>(null)
   const [toastMsg, setToastMsg] = useState<{ msg: string; undo?: () => void } | null>(null)
   const timer = useRef<number | undefined>(undefined)
   const [ready, setReady] = useState(false)
@@ -68,7 +68,7 @@ export default function App() {
     else if (t === 'home') history.back()
     else setTab(t)
   }
-  const openSheet = (s: { editing?: Txn }) => { history.pushState({ taka: 'sheet' }, ''); setSheet(s) }
+  const openSheet = (s: { editing?: Txn; type?: 'expense' | 'income' | 'transfer'; from?: string }) => { history.pushState({ taka: 'sheet' }, ''); setSheet(s) }
   const closeSheet = () => history.back()
 
   if (!ready) return <div className="app" />
@@ -81,7 +81,7 @@ export default function App() {
   return (
     <NamesCtx.Provider value={names}>
       <div className="app">
-        {tab === 'home' && <Home month={monthOf(todayISO())} onEdit={onEdit} goBudget={() => { setMonth(monthOf(todayISO())); goTab('budget') }} toast={toast} />}
+        {tab === 'home' && <Home month={monthOf(todayISO())} onEdit={onEdit} goBudget={() => { setMonth(monthOf(todayISO())); goTab('budget') }} toast={toast} onTransfer={(from?: string) => openSheet({ type: 'transfer', from })} />}
         {tab === 'txns' && <Transactions month={month} setMonth={setMonth} onEdit={onEdit} />}
         {tab === 'budget' && <Budget month={month} setMonth={setMonth} toast={toast} />}
         {tab === 'more' && <More toast={toast} />}
@@ -93,7 +93,7 @@ export default function App() {
         <TabBtn id="budget" label="বাজেট" icon={<PieChart size={22} />} />
         <TabBtn id="more" label="আরও" icon={<Menu size={22} />} />
       </nav></div>
-      {sheet && <AddSheet editing={sheet.editing} onClose={closeSheet} onSaved={toast} />}
+      {sheet && <AddSheet editing={sheet.editing} initialType={sheet.type} initialFrom={sheet.from} onClose={closeSheet} onSaved={toast} />}
       {toastMsg && (
         <div className="toast" role="status">{toastMsg.msg}
           {toastMsg.undo && <button onClick={() => { toastMsg.undo!(); setToastMsg(null) }}>Undo</button>}
