@@ -115,17 +115,17 @@ export function nextInstallmentDate(day: number, today: string) {
 // ---------- restart ----------
 /**
  * Restart the ledger: no transactions, every balance ৳0, and one budget plan for BUDGET_START that
- * keeps the names of the latest plan with every amount at ৳0. Ids are derived from the old ids so two
+ * copies the latest plan (names and budget amounts). Ids are derived from the old ids so two
  * phones that restart the same data end up with identical records (no duplicates after sync).
  */
 export function buildRestart(s: Snapshot): Snapshot {
   const latest = [...s.plans].sort((a, b) => b.month.localeCompare(a.month))[0]
   const planId = `plan-${BUDGET_START}`
   const rid = (id: string) => `r${RESET_EPOCH}-${id}`
-  const incomes = latest ? s.incomes.filter(i => i.planId === latest.id).map(i => ({ ...i, id: rid(i.id), planId, expected: 0 })) : []
+  const incomes = latest ? s.incomes.filter(i => i.planId === latest.id).map(i => ({ ...i, id: rid(i.id), planId })) : []
   const groups = latest ? s.groups.filter(g => g.planId === latest.id).map(g => ({ ...g, id: rid(g.id), planId })) : []
   const groupIds = new Set(latest ? s.groups.filter(g => g.planId === latest.id).map(g => g.id) : [])
-  const lines = latest ? s.lines.filter(l => l.planId === latest.id && groupIds.has(l.groupId)).map(l => ({ ...l, id: rid(l.id), planId, groupId: rid(l.groupId), amount: 0 })) : []
+  const lines = latest ? s.lines.filter(l => l.planId === latest.id && groupIds.has(l.groupId)).map(l => ({ ...l, id: rid(l.id), planId, groupId: rid(l.groupId) })) : []
   return {
     ...s,
     epoch: RESET_EPOCH,

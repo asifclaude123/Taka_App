@@ -48,13 +48,13 @@ describe('restart', () => {
     txns: [T({ type: 'income', amount: 5, accountId: 'cash' })],
   }
   const r = buildRestart(snap)
-  it('clears money, keeps names at ৳0 for January 2027', () => {
+  it('clears money, keeps budget amounts for January 2027', () => {
     expect(r.txns).toEqual([])
     expect(r.accounts.every(a => a.opening === 0)).toBe(true)
     expect(r.plans).toEqual([{ id: 'plan-2027-01', month: '2027-01', createdAt: 0 }])
-    expect(r.incomes.map(i => [i.name, i.expected, i.planId])).toEqual([['Ads Marketers', 0, 'plan-2027-01']])
+    expect(r.incomes.map(i => [i.name, i.expected, i.planId])).toEqual([['Ads Marketers', 3500000, 'plan-2027-01']])
     expect(r.groups.map(g => g.name)).toEqual(['Home'])
-    expect(r.lines.map(l => [l.name, l.amount, l.groupId])).toEqual([['বাজার', 0, r.groups[0].id]])
+    expect(r.lines.map(l => [l.name, l.amount, l.groupId])).toEqual([['বাজার', 200000, r.groups[0].id]])
     expect(r.epoch).toBe(1)
   })
   it('is deterministic, so two phones produce identical data', () => {

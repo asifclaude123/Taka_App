@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { Home as HomeIc, List, Plus, PieChart, Menu } from 'lucide-react'
-import { db, ensurePlan, ensureSavings, monthOf, restartIfNeeded, seedIfEmpty, todayISO, type Txn } from './db'
+import { db, ensurePlan, ensureSavings, monthOf, restartIfNeeded, restoreBudgetAmounts, seedIfEmpty, todayISO, type Txn } from './db'
 import { budgetMonth } from './lib'
 import { NamesCtx, type Names } from './TxnRow'
 import { startSync, syncEnabled, syncNow } from './sync'
@@ -37,6 +37,7 @@ export default function App() {
       // Get the cloud copy first, so a restart done on another phone is taken, not done twice.
       if (syncEnabled()) { try { await Promise.race([syncNow(), new Promise(r => setTimeout(r, 6000))]) } catch { /* offline */ } }
       if (await restartIfNeeded()) setRestarted(true)
+      await restoreBudgetAmounts()
       await ensurePlan(budgetMonth())
       try { await navigator.storage?.persist?.() } catch { /* not supported */ }
       void refreshReminders()
@@ -69,7 +70,7 @@ export default function App() {
   useEffect(() => {
     if (!ready || !restarted) return
     setRestarted(false)
-    void ask({ title: 'নতুন করে শুরু', body: 'সব লেনদেন মুছে সব ব্যালেন্স ৳0 করা হয়েছে। বাজেট শুরু হবে ১ জানুয়ারি ২০২৭ থেকে, আইটেমের নাম আছে, টাকা ৳0। আগের ডেটার একটা কপি আরও ট্যাবে রাখা আছে।', yes: 'পরে', no: 'এখন কত আছে বসাই' })
+    void ask({ title: 'নতুন করে শুরু', body: 'সব লেনদেন মুছে সব ব্যালেন্স ৳0 করা হয়েছে। বাজেট শুরু হবে ১ জানুয়ারি ২০২৭ থেকে, প্রতিটা খাতের বাজেট আগের মতোই আছে, খরচ কাটা শুরু হবে জানুয়ারি থেকে। আগের ডেটার একটা কপি আরও ট্যাবে রাখা আছে।', yes: 'পরে', no: 'এখন কত আছে বসাই' })
       .then(later => { if (!later) openAccounts('set') })
   }, [ready, restarted]) // eslint-disable-line react-hooks/exhaustive-deps
 

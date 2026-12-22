@@ -158,6 +158,33 @@ export async function restartIfNeeded(): Promise<boolean> {
   return true
 }
 
+/**
+ * v2.1: the first restart set every budget amount to ৳0. Put back the amounts from the copy kept before
+ * that restart, once, and only where the amount is still ৳0 (anything typed since is kept).
+ */
+export async function restoreBudgetAmounts(): Promise<number> {
+  if (localStorage.getItem('taka-budget-restored')) return 0
+  let n = 0
+  try {
+    const raw = localStorage.getItem('taka-pre-reset')
+    if (raw) {
+      const r = buildRestart(JSON.parse(raw) as Snapshot)
+      await db.transaction('rw', [db.lines, db.incomes], async () => {
+        for (const l of r.lines) {
+          const cur = await db.lines.get(l.id)
+          if (cur && cur.amount === 0 && l.amount > 0) { await db.lines.update(l.id, { amount: l.amount }); n++ }
+        }
+        for (const i of r.incomes) {
+          const cur = await db.incomes.get(i.id)
+          if (cur && cur.expected === 0 && i.expected > 0) { await db.incomes.update(i.id, { expected: i.expected }); n++ }
+        }
+      })
+    }
+  } catch { return 0 } // try again next start
+  localStorage.setItem('taka-budget-restored', '1')
+  return n
+}
+
 export async function importAll(data: Snapshot) {
   if (data?.app !== 'taka') throw new Error('এটা Taka-র ব্যাকআপ ফাইল না')
   await writeSnapshot(data)
