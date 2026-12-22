@@ -7,3 +7,7 @@ workers_dev = true
 binding = "DB"
 database_name = "taka-sync"
 database_id = "__D1_ID__"
+
+# 9am, 12pm, 3pm, 6pm, 9pm, 11pm in Bangladesh (UTC+6)
+[triggers]
+crons = ["0 3,6,9,12,15,17 * * *"]

@@ -1,4 +1,4 @@
-import { Banknote, CreditCard, Landmark, PiggyBank, Smartphone } from 'lucide-react'
+import { Banknote, CreditCard, Landmark, PiggyBank, Smartphone, TrendingUp } from 'lucide-react'
 import type { Account } from './db'
 
 export function AccIcon({ kind, size = 16 }: { kind: Account['kind']; size?: number }) {
@@ -6,5 +6,6 @@ export function AccIcon({ kind, size = 16 }: { kind: Account['kind']; size?: num
   if (kind === 'bank') return <Landmark size={size} />
   if (kind === 'card') return <CreditCard size={size} />
   if (kind === 'savings') return <PiggyBank size={size} />
+  if (kind === 'investment') return <TrendingUp size={size} />
   return <Banknote size={size} />
 }

@@ -4,7 +4,9 @@ import { ArrowDown, ArrowUpDown, CalendarDays, Check, Delete, Trash2, X } from '
 import { db, ensurePlan, monthOf, todayISO, uid, type Txn, type TxnType } from './db'
 import { balanceOf, dayLabel, fmt, usePlanData } from './lib'
 import { AccIcon } from './AccIcon'
+import { groupOf } from './ledger'
 import { haptic } from './haptics'
+import { useDragClose } from './useDragClose'
 import { askDelete } from './confirm'
 
 interface Props { editing?: Txn; initialType?: TxnType; initialFrom?: string; initialTo?: string; onClose: () => void; onSaved: (msg: string, undo?: () => void) => void }
@@ -21,11 +23,14 @@ export default function AddSheet({ editing, initialType, initialFrom, initialTo,
   const [picked, setPicked] = useState(!!editing) // a category was chosen, so the note box shows
   const [askAccount, setAskAccount] = useState(false)
   const dateRef = useRef<HTMLInputElement>(null)
+  const drag = useDragClose(onClose)
 
   const month = monthOf(date)
   useEffect(() => { ensurePlan(month) }, [month])
   const pd = usePlanData(month)
-  const accounts = useLiveQuery(() => db.accounts.orderBy('order').filter(a => !a.archived).toArray(), []) ?? []
+  // closed investments take no new money; everything else can be picked
+  const accounts = useLiveQuery(() => db.accounts.orderBy('order').filter(a => !a.archived && !(a.kind === 'investment' && a.inv?.closed)).toArray(), []) ?? []
+  const isProfit = type === 'profit'
   const allTxns = useLiveQuery(() => db.txns.toArray(), []) ?? []
   const lastAcc = useMemo(() => [...allTxns].sort((a, b) => b.createdAt - a.createdAt).find(t => t.type === type)?.accountId, [allTxns, type])
 
@@ -46,7 +51,7 @@ export default function AddSheet({ editing, initialType, initialFrom, initialTo,
   const lines = pd?.lines ?? []
   const incomes = pd?.incomes ?? []
   const paisa = Math.round((parseFloat(amount) || 0) * 100)
-  const canSave = paisa > 0 && (type !== 'transfer' || (!!fromId && !!toId && fromId !== toId))
+  const canSave = paisa > 0 && (type === 'profit' ? !!toId : type !== 'transfer' || (!!fromId && !!toId && fromId !== toId))
 
   const press = (k: string) => {
     haptic('tick')
@@ -61,8 +66,8 @@ export default function AddSheet({ editing, initialType, initialFrom, initialTo,
     const now = Date.now()
     const t: Txn = {
       id: editing?.id ?? uid(), type, amount: paisa, date, note: note.trim() || undefined,
-      accountId: type === 'transfer' ? fromId! : accountId,
-      toAccountId: type === 'transfer' ? toId : undefined,
+      accountId: type === 'transfer' ? fromId! : type === 'profit' ? editing!.accountId : accountId,
+      toAccountId: type === 'transfer' || type === 'profit' ? toId : undefined,
       budgetLineId: type === 'expense' ? lineId : undefined,
       incomeSourceId: type === 'income' ? incomeId : undefined,
       createdAt: editing?.createdAt ?? now, updatedAt: now,
@@ -71,14 +76,14 @@ export default function AddSheet({ editing, initialType, initialFrom, initialTo,
     await db.txns.put(t)
     haptic('success')
     const acc = accounts.find(a => a.id === t.accountId)?.name ?? ''
-    const msg = type === 'transfer' ? `${fmt(paisa)} ট্রান্সফার হলো` : type === 'expense' ? `${fmt(paisa)} খরচ, ${acc} থেকে` : `${fmt(paisa)} আয়, ${acc}-এ`
+    const msg = type === 'profit' ? `${fmt(paisa)} প্রফিট` : type === 'transfer' ? `${fmt(paisa)} ট্রান্সফার হলো` : type === 'expense' ? `${fmt(paisa)} খরচ, ${acc} থেকে` : `${fmt(paisa)} আয়, ${acc}-এ`
     onSaved(editing ? 'আপডেট হয়েছে' : msg, async () => { if (before) await db.txns.put(before); else await db.txns.delete(t.id) })
     onClose()
   }
 
   const save = () => {
     if (!canSave) return
-    if (type === 'transfer') return commit(fromId!)
+    if (type === 'transfer' || type === 'profit') return commit(fromId ?? '')
     haptic('tap')
     setAskAccount(true)
   }
@@ -117,15 +122,15 @@ export default function AddSheet({ editing, initialType, initialFrom, initialTo,
   return (
     <>
       <div className="scrim" onClick={onClose} />
-      <div className="sheet" role="dialog" aria-label="লেনদেন">
+      <div className="sheet" {...drag} role="dialog" aria-label="লেনদেন">
         <div className="grab" />
         <div className="sheet-head">
           <button className="iconbtn big" onClick={onClose} aria-label="বাতিল"><X size={22} /></button>
-          <div className="seg" style={{ flex: 1, margin: '0 8px' }}>
+          {isProfit ? <h3 style={{ flex: 1, textAlign: 'center' }}>প্রফিট এডিট</h3> : <div className="seg" style={{ flex: 1, margin: '0 8px' }}>
             {(['expense', 'income', 'transfer'] as TxnType[]).map(k => (
               <button key={k} className={type === k ? 'on' : ''} onClick={() => { haptic('tick'); setType(k); setPicked(!!editing) }}>{k === 'expense' ? 'খরচ' : k === 'income' ? 'আয়' : 'ট্রান্সফার'}</button>
             ))}
-          </div>
+          </div>}
           {editing ? <button className="iconbtn big danger-ic" onClick={remove} aria-label="ডিলিট"><Trash2 size={20} /></button> : <span style={{ width: 40 }} />}
         </div>
 
@@ -162,7 +167,19 @@ export default function AddSheet({ editing, initialType, initialFrom, initialTo,
               <AccRow value={toId} onPick={setToId} exclude={fromId} />
             </div>
           )}
-          {(picked || type === 'transfer') && (
+          {isProfit && editing && (
+            <div className="xfer">
+              <div className="glabel">প্রফিট কোথায় গেল</div>
+              <div className="accgrid">
+                {accounts.filter(a => a.id === editing.accountId || groupOf(a) !== 'investment').map(a => (
+                  <button key={a.id} className={'acc press' + (toId === a.id ? ' on' : '')} onClick={() => { haptic('tick'); setToId(a.id) }}>
+                    <AccIcon kind={a.kind} size={16} /><span>{a.id === editing.accountId ? 'রিইনভেস্ট' : a.name}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+          {(picked || type === 'transfer' || isProfit) && (
             <input className="note" value={note} placeholder={notePlaceholder} onChange={e => setNote(e.target.value)} />
           )}
         </div>
@@ -192,7 +209,7 @@ export default function AddSheet({ editing, initialType, initialFrom, initialTo,
                 <b className="num" style={{ marginLeft: 'auto' }}>{display}</b>
               </div>
               <div className="accgrid">
-                {accounts.filter(a => type !== 'income' || a.kind !== 'savings').map(a => (
+                {accounts.filter(a => type === 'income' ? groupOf(a) === 'main' : groupOf(a) !== 'investment').map(a => (
                   <button key={a.id} className={'acc big' + ((editing?.accountId ?? lastAcc) === a.id ? ' last' : '')} onClick={() => commit(a.id)}>
                     <AccIcon kind={a.kind} size={18} />
                     <span>{a.name}</span>

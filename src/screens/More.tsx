@@ -8,8 +8,9 @@ import { AccIcon } from '../AccIcon'
 import { useState } from 'react'
 import { getTheme, setTheme, type Theme } from '../theme'
 import { haptic, hapticsOn, setHaptics } from '../haptics'
-import { Vibrate } from 'lucide-react'
-const KINDS: Account['kind'][] = ['cash', 'mobile', 'bank', 'card', 'savings']
+import { Bell, BellRing, Vibrate } from 'lucide-react'
+import { disableReminders, enableReminders, pushSupported, pushWanted, testReminder } from '../reminders'
+const KINDS: Account['kind'][] = ['cash', 'mobile', 'bank', 'card', 'savings'] // investments are managed on their own screen
 import { balanceOf, fmt } from '../lib'
 
 function Ed({ value, onCommit }: { value: string; onCommit: (v: string) => void }) {
@@ -21,6 +22,22 @@ export default function More({ toast }: { toast: (m: string, undo?: () => void) 
   const all = useLiveQuery(() => db.txns.toArray(), []) ?? []
   const [theme, setT] = useState<Theme>(getTheme())
   const [hap, setHap] = useState(hapticsOn())
+  const [rem, setRem] = useState(pushWanted())
+  const [remBusy, setRemBusy] = useState(false)
+  const toggleRem = async () => {
+    setRemBusy(true)
+    try {
+      if (rem) { await disableReminders(); setRem(false); toast('রিমাইন্ডার বন্ধ হলো') }
+      else { const err = await enableReminders(); if (err) toast(err); else { setRem(true); haptic('success'); toast('রিমাইন্ডার চালু: দিনে ৬ বার') } }
+    } finally { setRemBusy(false) }
+  }
+  const preReset = (() => { try { return localStorage.getItem('taka-pre-reset') } catch { return null } })()
+  const downloadPreReset = () => {
+    if (!preReset) return
+    const a = document.createElement('a')
+    a.href = URL.createObjectURL(new Blob([preReset], { type: 'application/json' })); a.download = 'taka-before-reset-2026-12.json'; a.click()
+    setTimeout(() => URL.revokeObjectURL(a.href), 2000)
+  }
 
   const delAccount = async (a: Account) => {
     const used = all.some(t => t.accountId === a.id || t.toAccountId === a.id)
@@ -51,12 +68,22 @@ export default function More({ toast }: { toast: (m: string, undo?: () => void) 
         </button>
       </div>
 
+      <div className="eyebrow"><span>দৈনিক রিমাইন্ডার</span></div>
+      <div className="card list">
+        <button className="item press" disabled={remBusy} onClick={toggleRem} aria-pressed={rem}>
+          <div className="ic"><Bell size={17} /></div>
+          <div className="grow"><div className="t1">এন্ট্রির রিমাইন্ডার</div><div className="t2">{pushSupported() ? 'সকাল ৯টা, দুপুর ১২টা, বিকেল ৩টা, সন্ধ্যা ৬টা, রাত ৯টা ও ১১টা' : 'এই ব্রাউজারে চলে না, Chrome-এ ইন্সটল করা অ্যাপে চালু করুন'}</div></div>
+          <span className={'switch' + (rem ? ' on' : '')}><i /></span>
+        </button>
+        {rem && <button className="addrow press" onClick={async () => { const ok = await testReminder(); toast(ok ? 'পরীক্ষার নোটিফিকেশন পাঠানো হলো' : 'পাঠানো যায়নি, রিমাইন্ডার বন্ধ করে আবার চালু করুন') }}><BellRing size={16} /> এখনই একটা পরীক্ষা পাঠান</button>}
+      </div>
+
       <div className="eyebrow"><span>ক্লাউড সিঙ্ক</span></div>
       <SyncCard toast={toast} />
 
       <div className="eyebrow"><span>অ্যাকাউন্ট</span></div>
       <div className="card list">
-        {accounts.map(a => (
+        {accounts.filter(a => a.kind !== 'investment').map(a => (
           <div key={a.id} className="lrow" style={{ opacity: a.archived ? .5 : 1 }}>
             <div style={{ display: 'flex', gap: 8, alignItems: 'center', minWidth: 0 }}>
               <button className="iconbtn" style={{ color: 'var(--green-ink)', background: 'var(--track)' }} aria-label="ধরন বদলান" onClick={() => db.accounts.update(a.id, { kind: KINDS[(KINDS.indexOf(a.kind) + 1) % KINDS.length] })}><AccIcon kind={a.kind} size={15} /></button>
@@ -68,12 +95,13 @@ export default function More({ toast }: { toast: (m: string, undo?: () => void) 
               onBlur={e => { const p = Math.round((parseFloat(e.target.value) || 0) * 100); if (p !== a.opening) db.accounts.update(a.id, { opening: p }) }} /></div>
           </div>
         ))}
-        <button className="addrow" onClick={() => db.accounts.add({ id: uid(), name: 'নতুন অ্যাকাউন্ট', kind: 'cash', opening: 0, order: accounts.length })}><Plus size={16} /> অ্যাকাউন্ট যোগ করুন</button>
+        <button className="addrow" onClick={() => db.accounts.add({ id: uid(), name: 'নতুন অ্যাকাউন্ট', kind: 'cash', opening: 0, order: accounts.filter(a => a.kind !== 'investment').length })}><Plus size={16} /> অ্যাকাউন্ট যোগ করুন</button>
       </div>
 
       <div className="eyebrow"><span>ব্যাকআপ</span></div>
       <div className="card list">
         <button className="item" onClick={doExport}><div className="ic"><Download size={17} /></div><div className="grow"><div className="t1">ব্যাকআপ নিন</div><div className="t2">JSON ফাইল, Google Drive-এ রেখে দিন</div></div></button>
+        {preReset && <button className="item" onClick={downloadPreReset}><div className="ic"><Download size={17} /></div><div className="grow"><div className="t1">রিসেটের আগের ডেটা</div><div className="t2">ডিসেম্বর ২০২৬-এর রিসেটের আগের পুরো কপি, JSON ফাইল</div></div></button>}
         <ImportButton className="item" toast={toast}><div className="ic"><Upload size={17} /></div><div className="grow"><div className="t1">ফাইল থেকে ডেটা আনুন</div><div className="t2">ফাইল ম্যানেজার থেকে JSON বেছে নিন। বর্তমান ডেটা বদলে যাবে</div></div></ImportButton>
       </div>
       <p className="foot">Taka v{__APP_VERSION__} · ডেটা ফোনে থাকে, সিঙ্ক চালু থাকলে ক্লাউডেও তালাবদ্ধ কপি থাকে</p>

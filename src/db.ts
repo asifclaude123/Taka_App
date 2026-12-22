@@ -1,8 +1,24 @@
 import Dexie, { type Table } from 'dexie'
+import { BUDGET_START, buildRestart, RESET_EPOCH, TABLES, type Snapshot } from './ledger'
 
-export type TxnType = 'expense' | 'income' | 'transfer'
+export type TxnType = 'expense' | 'income' | 'transfer' | 'profit'
 
-export interface Account { id: string; name: string; kind: 'cash' | 'mobile' | 'bank' | 'card' | 'savings'; opening: number; order: number; archived?: boolean }
+export interface InvestInfo {
+  institution?: string
+  startDate: string           // YYYY-MM-DD
+  maturityDate?: string       // YYYY-MM-DD
+  profitEvery?: 'monthly' | 'quarterly' | 'half' | 'yearly' | 'maturity'
+  ratePct?: number            // expected yearly profit %
+  installment?: number        // paisa, regular deposit (DPS)
+  installmentDay?: number     // day of month 1-31
+  closed?: boolean
+}
+export interface Account {
+  id: string; name: string
+  kind: 'cash' | 'mobile' | 'bank' | 'card' | 'savings' | 'investment'
+  opening: number; order: number; archived?: boolean
+  inv?: InvestInfo            // only for kind 'investment'
+}
 export interface Origin { id: string; name: string; order: number }
 export interface MonthPlan { id: string; month: string; createdAt: number }
 export interface IncomeSource { id: string; planId: string; name: string; expected: number; order: number }
@@ -85,41 +101,67 @@ export async function seedIfEmpty() {
 }
 
 /** Ensure a plan exists for month; copies the nearest earlier plan if missing. */
-export async function ensurePlan(month: string): Promise<MonthPlan> {
+export async function ensurePlan(month: string): Promise<MonthPlan | undefined> {
+  if (month < BUDGET_START) return undefined // no budget before it starts (January 2027)
   const existing = await db.plans.where('month').equals(month).first()
   if (existing) return existing
   const earlier = (await db.plans.toArray()).filter(p => p.month < month).sort((a, b) => b.month.localeCompare(a.month))[0]
-  const plan: MonthPlan = { id: uid(), month, createdAt: Date.now() }
+  // ids are derived from the month and the copied record, so two phones that make the same month's
+  // plan from the same data create identical records (no duplicates after sync)
+  const plan: MonthPlan = { id: `plan-${month}`, month, createdAt: Date.now() }
+  if (await db.plans.get(plan.id)) return (await db.plans.get(plan.id))!
   await db.transaction('rw', [db.plans, db.incomes, db.groups, db.lines], async () => {
     await db.plans.add(plan)
     if (!earlier) return
     const incs = await db.incomes.where('planId').equals(earlier.id).toArray()
-    await db.incomes.bulkAdd(incs.map(i => ({ ...i, id: uid(), planId: plan.id })))
+    await db.incomes.bulkPut(incs.map(i => ({ ...i, id: `${month}:${i.id}`, planId: plan.id })))
     const gs = await db.groups.where('planId').equals(earlier.id).toArray()
     for (const g of gs) {
-      const gid = uid()
-      await db.groups.add({ ...g, id: gid, planId: plan.id })
+      const gid = `${month}:${g.id}`
+      await db.groups.put({ ...g, id: gid, planId: plan.id })
       const ls = await db.lines.where('groupId').equals(g.id).toArray()
-      await db.lines.bulkAdd(ls.map(l => ({ ...l, id: uid(), planId: plan.id, groupId: gid })))
+      await db.lines.bulkPut(ls.map(l => ({ ...l, id: `${month}:${l.id}`, planId: plan.id, groupId: gid })))
     }
   })
   return plan
 }
 
-export async function exportAll() {
+// Which restart this phone's data belongs to (see RESET_EPOCH in ledger.ts).
+export const getEpoch = () => Number(localStorage.getItem('taka-epoch') ?? '0')
+export const setEpoch = (n: number) => localStorage.setItem('taka-epoch', String(n))
+
+export async function exportAll(): Promise<Snapshot> {
   const [accounts, origins, plans, incomes, groups, lines, txns] = await Promise.all([
     db.accounts.toArray(), db.origins.toArray(), db.plans.toArray(), db.incomes.toArray(),
     db.groups.toArray(), db.lines.toArray(), db.txns.toArray(),
   ])
-  return { app: 'taka', version: 1, exportedAt: new Date().toISOString(), accounts, origins, plans, incomes, groups, lines, txns }
+  return { app: 'taka', version: 1, epoch: getEpoch(), exportedAt: new Date().toISOString(), accounts, origins, plans, incomes, groups, lines, txns }
 }
 
-export async function importAll(data: Awaited<ReturnType<typeof exportAll>>) {
-  if (data?.app !== 'taka') throw new Error('এটা Taka-র ব্যাকআপ ফাইল না')
-  await db.transaction('rw', [db.accounts, db.origins, db.plans, db.incomes, db.groups, db.lines, db.txns], async () => {
-    await Promise.all([db.accounts.clear(), db.origins.clear(), db.plans.clear(), db.incomes.clear(), db.groups.clear(), db.lines.clear(), db.txns.clear()])
-    await db.accounts.bulkAdd(data.accounts); await db.origins.bulkAdd(data.origins); await db.plans.bulkAdd(data.plans)
-    await db.incomes.bulkAdd(data.incomes); await db.groups.bulkAdd(data.groups); await db.lines.bulkAdd(data.lines); await db.txns.bulkAdd(data.txns)
+/** Replace every table with a snapshot, in one transaction (all or nothing). */
+export async function writeSnapshot(s: Snapshot) {
+  await db.transaction('rw', TABLES.map(t => db.table(t)), async () => {
+    for (const t of TABLES) { await db.table(t).clear(); await db.table(t).bulkAdd((s[t] ?? []) as never[]) }
   })
+}
+
+/** One-time restart requested in Dec 2026. Keeps a full copy of the old data first. */
+export async function restartIfNeeded(): Promise<boolean> {
+  if (getEpoch() >= RESET_EPOCH) return false
+  const before = await exportAll()
+  // A brand-new install has nothing to restart: just mark it as up to date.
+  if (!before.txns.length && !before.plans.length && before.accounts.every(a => a.opening === 0)) { setEpoch(RESET_EPOCH); return false }
+  try { localStorage.setItem('taka-pre-reset', JSON.stringify(before)) } catch { /* storage full: cloud keeps 10 old versions */ }
+  await writeSnapshot(buildRestart(before))
+  setEpoch(RESET_EPOCH)
+  await ensureSavings()
+  return true
+}
+
+export async function importAll(data: Snapshot) {
+  if (data?.app !== 'taka') throw new Error('এটা Taka-র ব্যাকআপ ফাইল না')
+  await writeSnapshot(data)
+  // A file the person loads on purpose is never restarted again, whatever restart it came from.
+  setEpoch(Math.max(data.epoch ?? 0, RESET_EPOCH))
   await ensureSavings()
 }

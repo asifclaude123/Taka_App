@@ -1,13 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { Home as HomeIc, List, Plus, PieChart, Menu } from 'lucide-react'
-import { db, ensurePlan, ensureSavings, monthOf, seedIfEmpty, todayISO, type Txn } from './db'
+import { db, ensurePlan, ensureSavings, monthOf, restartIfNeeded, seedIfEmpty, todayISO, type Txn } from './db'
+import { budgetMonth } from './lib'
 import { NamesCtx, type Names } from './TxnRow'
-import { startSync } from './sync'
+import { startSync, syncEnabled, syncNow } from './sync'
+import { refreshReminders } from './reminders'
 import AddSheet from './AddSheet'
 import AccountsSheet from './AccountsSheet'
+import InvestSheet, { type InvView } from './InvestSheet'
 import { haptic } from './haptics'
-import { ConfirmHost } from './confirm'
+import { ask, ConfirmHost } from './confirm'
 import { LogOut } from 'lucide-react'
 import Home from './screens/Home'
 import Transactions from './screens/Transactions'
@@ -19,18 +22,24 @@ type Tab = 'home' | 'txns' | 'budget' | 'more'
 export default function App() {
   const [tab, setTab] = useState<Tab>('home')
   const [month, setMonth] = useState(monthOf(todayISO()))
+  const [bMonth, setBMonth] = useState(budgetMonth())
   const [sheet, setSheet] = useState<{ editing?: Txn; type?: 'expense' | 'income' | 'transfer'; from?: string; to?: string } | null>(null)
   const [toastMsg, setToastMsg] = useState<{ msg: string; undo?: () => void } | null>(null)
   const timer = useRef<number | undefined>(undefined)
   const [ready, setReady] = useState(false)
+  const [restarted, setRestarted] = useState(false)
 
   useEffect(() => {
     (async () => {
       await seedIfEmpty()
       await ensureSavings()
-      await ensurePlan(monthOf(todayISO()))
+      startSync() // watches every change from here on
+      // Get the cloud copy first, so a restart done on another phone is taken, not done twice.
+      if (syncEnabled()) { try { await Promise.race([syncNow(), new Promise(r => setTimeout(r, 6000))]) } catch { /* offline */ } }
+      if (await restartIfNeeded()) setRestarted(true)
+      await ensurePlan(budgetMonth())
       try { await navigator.storage?.persist?.() } catch { /* not supported */ }
-      startSync()
+      void refreshReminders()
       setReady(true)
     })()
   }, [])
@@ -56,8 +65,18 @@ export default function App() {
 
   useEffect(() => { window.scrollTo(0, 0) }, [tab])
 
+  // Tell the person once that the ledger was restarted, and offer to type in today's balances.
+  useEffect(() => {
+    if (!ready || !restarted) return
+    setRestarted(false)
+    void ask({ title: 'নতুন করে শুরু', body: 'সব লেনদেন মুছে সব ব্যালেন্স ৳0 করা হয়েছে। বাজেট শুরু হবে ১ জানুয়ারি ২০২৭ থেকে, আইটেমের নাম আছে, টাকা ৳0। আগের ডেটার একটা কপি আরও ট্যাবে রাখা আছে।', yes: 'পরে', no: 'এখন কত আছে বসাই' })
+      .then(later => { if (!later) openAccounts('set') })
+  }, [ready, restarted]) // eslint-disable-line react-hooks/exhaustive-deps
+
   // Android back button: close whatever is open, then go Home, then ask before leaving the app.
-  const [showAccounts, setShowAccounts] = useState(false)
+  const [showAccounts, setShowAccounts] = useState<false | 'view' | 'set'>(false)
+  const [invStack, setInvStack] = useState<InvView[]>([])
+  const invRef = useRef(invStack); invRef.current = invStack
   const [exitAsk, setExitAsk] = useState(false)
   const tabRef = useRef(tab); tabRef.current = tab
   const sheetRef = useRef(sheet); sheetRef.current = sheet
@@ -68,6 +87,8 @@ export default function App() {
     if (history.state?.taka !== 'guard') history.pushState({ taka: 'guard' }, '')
     const onPop = () => {
       if (sheetRef.current) setSheet(null)
+      // history.go(-n) fires one popstate, so read the depth we landed on instead of popping one
+      else if (invRef.current.length) { const d = history.state?.taka === 'inv' ? Number(history.state.depth) || 0 : 0; setInvStack(st => st.slice(0, d)) }
       else if (accRef.current) setShowAccounts(false)
       else if (tabRef.current !== 'home') setTab('home')
       else { haptic('warn'); guardRef.current = false; setExitAsk(true) } // left the guard entry: ask first
@@ -98,7 +119,12 @@ export default function App() {
     setSheet(s)
   }
   const closeSheet = () => history.back()
-  const openAccounts = () => { ensureGuard(); history.pushState({ taka: 'accounts' }, ''); setShowAccounts(true) }
+  const openAccounts = (mode: 'view' | 'set' = 'view') => { ensureGuard(); history.pushState({ taka: 'accounts' }, ''); setShowAccounts(mode) }
+  // Investment screens are a small stack (list → one investment → an action); Back walks it.
+  const invPush = (v: InvView) => { ensureGuard(); const depth = invRef.current.length + 1; history.pushState({ taka: 'inv', depth }, ''); invRef.current = [...invRef.current, v]; setInvStack(invRef.current) }
+  const invBack = () => history.back()
+  const invCloseAll = () => { const n = invRef.current.length; if (n) history.go(-n) }
+  const openInvest = () => invPush({ v: 'list' })
 
   if (!ready) return <div className="app" />
 
@@ -110,9 +136,9 @@ export default function App() {
   return (
     <NamesCtx.Provider value={names}>
       <div className="app">
-        {tab === 'home' && <Home month={monthOf(todayISO())} onEdit={onEdit} goBudget={() => { setMonth(monthOf(todayISO())); goTab('budget') }} toast={toast} onAccounts={openAccounts} onSave={(dir: 'in' | 'out') => openSheet(dir === 'in' ? { type: 'transfer', to: 'savings' } : { type: 'transfer', from: 'savings' })} />}
+        {tab === 'home' && <Home month={monthOf(todayISO())} onEdit={onEdit} goBudget={() => { setBMonth(budgetMonth()); goTab('budget') }} toast={toast} bMonth={bMonth} onAccounts={openAccounts} onInvest={openInvest} onSave={(dir: 'in' | 'out') => openSheet(dir === 'in' ? { type: 'transfer', to: 'savings' } : { type: 'transfer', from: 'savings' })} />}
         {tab === 'txns' && <Transactions month={month} setMonth={setMonth} onEdit={onEdit} />}
-        {tab === 'budget' && <Budget month={month} setMonth={setMonth} toast={toast} />}
+        {tab === 'budget' && <Budget month={bMonth} setMonth={setBMonth} toast={toast} />}
         {tab === 'more' && <More toast={toast} />}
       </div>
       <div className="tabs"><nav>
@@ -122,8 +148,9 @@ export default function App() {
         <TabBtn id="budget" label="বাজেট" icon={<PieChart size={22} />} />
         <TabBtn id="more" label="আরও" icon={<Menu size={22} />} />
       </nav></div>
+      {showAccounts && <AccountsSheet mode={showAccounts} toast={toast} onClose={() => history.back()} onTransfer={(from?: string) => openSheet({ type: 'transfer', from })} onInvest={() => { setShowAccounts(false); history.replaceState({ taka: 'inv', depth: 1 }, ''); invRef.current = [{ v: 'list' }]; setInvStack(invRef.current) }} />}
+      {invStack.length > 0 && <InvestSheet view={invStack[invStack.length - 1]} push={invPush} back={invBack} closeAll={invCloseAll} toast={toast} onEditTxn={onEdit} />}
       {sheet && <AddSheet editing={sheet.editing} initialType={sheet.type} initialFrom={sheet.from} initialTo={sheet.to} onClose={closeSheet} onSaved={toast} />}
-      {showAccounts && <AccountsSheet onClose={() => history.back()} onTransfer={(from?: string) => openSheet({ type: 'transfer', from })} />}
       {exitAsk && (
         <div className="exitpop" onClick={stay}>
           <div className="box" onClick={e => e.stopPropagation()} role="alertdialog" aria-label="অ্যাপ থেকে বের হবেন?">

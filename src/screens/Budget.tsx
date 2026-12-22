@@ -3,6 +3,7 @@ import { Check, ChevronLeft, ChevronRight, Copy, Plus, Trash2 } from 'lucide-rea
 import { db, ensurePlan, shiftMonth, todayISO, uid, monthOf, type BudgetGroup, type BudgetLine, type IncomeSource } from '../db'
 import { fmt, monthLabel, spentByLine, usePlanData } from '../lib'
 import { haptic } from '../haptics'
+import { BUDGET_START } from '../ledger'
 import { askDelete } from '../confirm'
 
 function TextInput({ value, onCommit, className = 'ed', placeholder }: { value: string; onCommit: (v: string) => void; className?: string; placeholder?: string }) {
@@ -48,7 +49,7 @@ export default function Budget({ month, setMonth, toast }: { month: string; setM
     const got = receivedFor(src.id)
     const due = src.expected - got
     if (due <= 0) return toast(`${src.name}: পুরো টাকা পাওয়া হয়ে গেছে`)
-    const acc = (await db.accounts.orderBy('order').filter(a => !a.archived && a.kind !== 'savings').first())
+    const acc = (await db.accounts.orderBy('order').filter(a => !a.archived && a.kind !== 'savings' && a.kind !== 'investment').first())
     if (!acc) return
     const today = todayISO()
     const id = uid()
@@ -87,7 +88,12 @@ export default function Budget({ month, setMonth, toast }: { month: string; setM
         <button className="iconbtn" onClick={() => setMonth(shiftMonth(month, 1))} aria-label="পরের মাস"><ChevronRight size={20} /></button>
       </div>
 
-      {pd && !plan && (
+      {pd && !plan && month < BUDGET_START && (
+        <div className="card empty">বাজেট শুরু হবে {monthLabel(BUDGET_START)} থেকে।
+          <button className="primary press" onClick={() => setMonth(BUDGET_START)}>{monthLabel(BUDGET_START)}-এর বাজেট দেখুন</button>
+        </div>
+      )}
+      {pd && !plan && month >= BUDGET_START && (
         <div className="card empty">
           এই মাসের প্ল্যান নেই।
           <button className="primary" onClick={() => ensurePlan(month)}>আগের মাস থেকে কপি করে তৈরি করুন</button>

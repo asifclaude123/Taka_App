@@ -1,5 +1,6 @@
 import { useRef, type ReactNode } from 'react'
-import { db, exportAll, importAll, todayISO } from './db'
+import { db, ensurePlan, exportAll, importAll, todayISO } from './db'
+import { budgetMonth } from './lib'
 import { ask } from './confirm'
 
 export async function doExport() {
@@ -31,6 +32,7 @@ export function ImportButton({ className, children, toast, onDone }: { className
       const hasData = (await db.txns.count()) > 0 || (await db.groups.count()) > 0
       if (hasData && !(await ask({ title: 'ফাইলের ডেটা আনবেন?', body: 'অ্যাপের বর্তমান সব ডেটা এই ফাইলের ডেটা দিয়ে বদলে যাবে।', yes: 'হ্যাঁ, আনুন', no: 'না', danger: true }))) return
       await importAll(data)
+      await ensurePlan(budgetMonth()) // the budget being followed always has a plan
       localStorage.setItem('taka-last-backup', todayISO())
       toast('ফাইল থেকে সব ডেটা লোড হলো')
       onDone?.()

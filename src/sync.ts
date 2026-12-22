@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react'
-import { db, ensureSavings, exportAll, type Txn } from './db'
+import { db, ensureSavings, exportAll, getEpoch, setEpoch, writeSnapshot } from './db'
+import { mergeSnapshots, pullDecision, TABLES, type Snapshot } from './ledger'
 
 /*
  * Encrypted cloud sync.
@@ -58,7 +59,6 @@ async function open(data: string, key: string) {
 }
 
 // ---------- server ----------
-type Snapshot = Awaited<ReturnType<typeof exportAll>>
 async function api(path: string, id: string, init?: RequestInit) {
   const r = await fetch(SYNC_URL + path, { ...init, headers: { Authorization: 'Bearer ' + id, 'Content-Type': 'application/json' }, cache: 'no-store' })
   return { status: r.status, body: await r.json().catch(() => ({})) }
@@ -66,32 +66,11 @@ async function api(path: string, id: string, init?: RequestInit) {
 
 // ---------- local apply ----------
 let applying = false
-const TABLES = ['accounts', 'origins', 'plans', 'incomes', 'groups', 'lines', 'txns'] as const
 
-async function replaceLocal(s: Snapshot) {
+async function replaceLocal(snap: Snapshot) {
   applying = true
-  try {
-    await db.transaction('rw', TABLES.map(t => db.table(t)), async () => {
-      for (const t of TABLES) { await db.table(t).clear(); await db.table(t).bulkAdd(s[t] as never[]) }
-    })
-  } finally { applying = false }
+  try { await writeSnapshot(snap); setEpoch(snap.epoch ?? 0) } finally { applying = false }
   await ensureSavings() // older data has no savings account yet
-}
-
-/** Both phones changed things: keep everything from both, newest edit wins for transactions. */
-function merge(remote: Snapshot, local: Snapshot): Snapshot {
-  const out = { ...local }
-  for (const t of TABLES) {
-    const m = new Map<string, { id: string }>()
-    for (const r of remote[t] as { id: string }[]) m.set(r.id, r)
-    for (const l of local[t] as { id: string }[]) {
-      const r = m.get(l.id)
-      if (t === 'txns' && r && (r as Txn).updatedAt > (l as Txn).updatedAt) continue
-      m.set(l.id, l)
-    }
-    ;(out as Record<string, unknown>)[t] = [...m.values()]
-  }
-  return out
 }
 
 // ---------- public ----------
@@ -128,8 +107,10 @@ async function run() {
         const v = await api('/v1/vault', cfg.id)
         if (v.status !== 200 || !v.body.data) throw new Error('pull ' + v.status)
         const remote = await open(v.body.data, cfg.key)
-        if (cfg.dirty) { await replaceLocal(merge(remote, await exportAll())); pushNeeded = true }
-        else await replaceLocal(remote)
+        const decision = pullDecision(remote.epoch ?? 0, getEpoch(), cfg.dirty)
+        if (decision === 'replace') await replaceLocal(remote)
+        else if (decision === 'merge') { await replaceLocal(mergeSnapshots(remote, await exportAll())); pushNeeded = true }
+        else pushNeeded = true // this phone restarted after the cloud copy: its data replaces the cloud
         cfg = { ...cfg, version: v.body.version }
         writeCfg(cfg)
       }

@@ -11,18 +11,11 @@ export const dayLabel = (d: string) => {
   return dt.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' })
 }
 
-export function balanceOf(accountId: string, opening: number, txns: Txn[]) {
-  let b = opening
-  for (const t of txns) {
-    if (t.type === 'income' && t.accountId === accountId) b += t.amount
-    if (t.type === 'expense' && t.accountId === accountId) b -= t.amount
-    if (t.type === 'transfer') {
-      if (t.accountId === accountId) b -= t.amount
-      if (t.toAccountId === accountId) b += t.amount
-    }
-  }
-  return b
-}
+export { balanceOf } from './ledger'
+import { BUDGET_START } from './ledger'
+import { todayISO } from './db'
+/** Budget screens show the current month, but never a month before the budget starts. */
+export const budgetMonth = () => { const m = todayISO().slice(0, 7); return m < BUDGET_START ? BUDGET_START : m }
 
 /** Everything a screen needs about one month's plan, live. */
 export function usePlanData(month: string) {

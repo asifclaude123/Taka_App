@@ -1,48 +1,72 @@
 import { useLiveQuery } from 'dexie-react-hooks'
+import { useRef, useState } from 'react'
+import { Bell, ChevronRight, Cloud, CloudOff, Eye, EyeOff, FileUp, Plus, TrendingUp, Undo2, Wallet } from 'lucide-react'
 import { db, type Txn } from '../db'
-import { balanceOf, fmt, monthLabel, spentByLine, usePlanData } from '../lib'
+import { fmt, monthLabel, spentByLine, usePlanData } from '../lib'
+import { balanceOf, groupOf, nextProfitDate } from '../ledger'
 import TxnRow from '../TxnRow'
-import { FileUp } from 'lucide-react'
 import { daysSinceBackup, doExport, ImportButton } from '../backup'
 import { useSyncState } from '../sync'
 import { statusText } from '../SyncCard'
-import { ChevronRight, Cloud, CloudOff, Eye, EyeOff, Plus, Undo2 } from 'lucide-react'
-import { useRef, useState } from 'react'
 import { haptic } from '../haptics'
+import { todayISO } from '../db'
+import { enableReminders, pushSupported, pushWanted } from '../reminders'
 
-export default function Home({ month, onEdit, goBudget, toast, onAccounts, onSave }: { month: string; onEdit: (t: Txn) => void; goBudget: () => void; toast: (m: string) => void; onAccounts: () => void; onSave: (dir: 'in' | 'out') => void }) {
+interface Props {
+  month: string; bMonth: string
+  onEdit: (t: Txn) => void; goBudget: () => void; toast: (m: string) => void
+  onAccounts: (mode?: 'view' | 'set') => void
+  onSave: (dir: 'in' | 'out') => void
+  onInvest: () => void
+}
+
+export default function Home({ month, bMonth, onEdit, goBudget, toast, onAccounts, onSave, onInvest }: Props) {
   const [shown, setShown] = useState(false)
   const toggle = (e: React.MouseEvent) => { e.stopPropagation(); haptic('tap'); setShown(v => !v) }
   const mask = (p: number) => shown ? fmt(p) : '৳ ••••••'
   const cardsRef = useRef<HTMLDivElement>(null)
   const [card, setCard] = useState(0)
-  const onCardsScroll = () => { const el = cardsRef.current; if (!el) return; const i = Math.round(el.scrollLeft / el.clientWidth); if (i !== card) { setCard(i); haptic('tick') } }
-  const goCard = (i: number) => cardsRef.current?.scrollTo({ left: i * (cardsRef.current?.clientWidth ?? 0), behavior: 'smooth' })
+  const onCardsScroll = () => { const el = cardsRef.current; if (!el) return; const i = Math.round(el.scrollLeft / (el.clientWidth || 1)); if (i !== card) { setCard(i); haptic('tick') } }
+  const goCard = (i: number) => { const el = cardsRef.current; if (el) el.scrollTo({ left: i * el.clientWidth, behavior: 'smooth' }) }
+
   const txnCount = useLiveQuery(() => db.txns.count(), [])
   const groupCount = useLiveQuery(() => db.groups.count(), [])
   const accounts = useLiveQuery(() => db.accounts.orderBy('order').toArray(), []) ?? []
   const all = useLiveQuery(() => db.txns.toArray(), []) ?? []
   const recent = useLiveQuery(() => db.txns.orderBy('date').reverse().limit(8).toArray(), []) ?? []
-  const pd = usePlanData(month)
+  const pd = usePlanData(month)   // this month's money in and out
+  const bpd = usePlanData(bMonth) // the budget being followed (January 2027 until it starts)
   const sync = useSyncState()
+  const today = todayISO()
 
-  const isSav = new Set(accounts.filter(a => a.kind === 'savings').map(a => a.id))
-  const total = accounts.filter(a => !isSav.has(a.id)).reduce((s, a) => s + balanceOf(a.id, a.opening, all), 0)
-  const savBal = accounts.filter(a => isSav.has(a.id)).reduce((s, a) => s + balanceOf(a.id, a.opening, all), 0)
+  const bal = (id: string, opening: number) => balanceOf(id, opening, all)
+  const inGroup = (g: 'main' | 'savings' | 'investment') => accounts.filter(a => groupOf(a) === g)
+  const ids = (g: 'main' | 'savings' | 'investment') => new Set(inGroup(g).map(a => a.id))
+  const sav = ids('savings'), inv = ids('investment')
+  const total = inGroup('main').reduce((s, a) => s + bal(a.id, a.opening), 0)
+  const savBal = inGroup('savings').reduce((s, a) => s + bal(a.id, a.opening), 0)
+  const invAccs = inGroup('investment').filter(a => !a.archived)
+  const invBal = inGroup('investment').reduce((s, a) => s + bal(a.id, a.opening), 0)
+
   const mt = pd?.monthTxns ?? []
   const income = mt.filter(t => t.type === 'income').reduce((s, t) => s + t.amount, 0)
   const spent = mt.filter(t => t.type === 'expense').reduce((s, t) => s + t.amount, 0)
-  const expected = (pd?.incomes ?? []).reduce((s, i) => s + i.expected, 0)
-  const planned = expected - (pd?.lines ?? []).reduce((s, l) => s + l.amount, 0)
-  const mtAll = all.filter(t => t.date.startsWith(month))
-  const deposited = mtAll.filter(t => t.type === 'transfer' && isSav.has(t.toAccountId ?? '') && !isSav.has(t.accountId)).reduce((s, t) => s + t.amount, 0)
-  const withdrawn = mtAll.filter(t => isSav.has(t.accountId) && (t.type === 'expense' || (t.type === 'transfer' && !isSav.has(t.toAccountId ?? '')))).reduce((s, t) => s + t.amount, 0)
-  const sbl = spentByLine(mt)
+  const expected = (bpd?.incomes ?? []).reduce((s, i) => s + i.expected, 0)
+  const planned = expected - (bpd?.lines ?? []).reduce((s, l) => s + l.amount, 0)
+  const deposited = mt.filter(t => (t.type === 'transfer' || t.type === 'profit') && sav.has(t.toAccountId ?? '') && !sav.has(t.accountId)).reduce((s, t) => s + t.amount, 0)
+  const withdrawn = mt.filter(t => sav.has(t.accountId) && (t.type === 'expense' || (t.type === 'transfer' && !sav.has(t.toAccountId ?? '')))).reduce((s, t) => s + t.amount, 0)
+  const profitAll = all.filter(t => t.type === 'profit' && inv.has(t.accountId)).reduce((s, t) => s + t.amount, 0)
+  const profitMonth = mt.filter(t => t.type === 'profit' && inv.has(t.accountId)).reduce((s, t) => s + t.amount, 0)
+  const nextProfit = invAccs.map(a => a.inv && nextProfitDate(a.inv, today)).filter(Boolean).sort()[0] as string | undefined
+  const sbl = spentByLine(bpd?.monthTxns ?? [])
+  const nothingYet = txnCount === 0 && accounts.every(a => a.opening === 0)
+  const [askRem, setAskRem] = useState(() => pushSupported() && !pushWanted() && localStorage.getItem('taka-push') !== 'off')
 
   return (
     <div className="screen">
       <div className="top"><h1 className="title">Taka</h1><div style={{ textAlign: 'right' }}><div className="muted" style={{ fontSize: 13, fontWeight: 600 }}>{monthLabel(month)}</div>
         {sync.status !== 'off' && <div className="muted" style={{ fontSize: 11.5, display: 'flex', gap: 4, alignItems: 'center', justifyContent: 'flex-end' }}>{sync.status === 'offline' || sync.status === 'error' ? <CloudOff size={12} /> : <Cloud size={12} />}{statusText(sync.status, sync.lastSync)}</div>}</div></div>
+
       {txnCount === 0 && groupCount === 0 && (
         <div className="card" style={{ padding: 18, marginBottom: 12 }}>
           <div style={{ fontWeight: 800, fontSize: 17 }}>শুরু করুন</div>
@@ -51,15 +75,30 @@ export default function Home({ month, onEdit, goBudget, toast, onAccounts, onSav
           <button className="link" style={{ width: '100%', marginTop: 6 }} onClick={goBudget}>নিজে বানাব</button>
         </div>
       )}
-      {(txnCount ?? 0) > 0 && sync.status === 'off' && daysSinceBackup() >= 7 && (
-        <button className="card item" style={{ marginBottom: 12 }} onClick={doExport}>
-          <div className="ic out"><FileUp size={17} /></div>
-          <div className="grow"><div className="t1">ব্যাকআপ নিন</div><div className="t2">{daysSinceBackup() === Infinity ? 'এখনো কোনো ব্যাকআপ নেওয়া হয়নি' : `${daysSinceBackup()} দিন ধরে ব্যাকআপ নেই`}। ফোন হারালে ডেটা হারাবে। আরও ট্যাবে ক্লাউড সিঙ্ক চালু করলে আর লাগবে না।</div></div>
+      {nothingYet && (groupCount ?? 0) > 0 && (
+        <button className="card item press" style={{ marginBottom: 12 }} onClick={() => { haptic('tap'); onAccounts('set') }}>
+          <div className="ic"><Wallet size={18} /></div>
+          <div className="grow"><div className="t1">আপনার কাছে এখন কত আছে?</div><div className="t2">Cash, Bank, bKash, Savings-এর বর্তমান টাকা বসিয়ে শুরু করুন</div></div>
+          <ChevronRight size={18} className="muted" />
         </button>
       )}
+      {askRem && (
+        <div className="card item" style={{ marginBottom: 12 }}>
+          <div className="ic"><Bell size={18} /></div>
+          <div className="grow"><div className="t1">দৈনিক রিমাইন্ডার চালু করুন</div><div className="t2">দিনে ৬ বার মনে করিয়ে দেবে যেন এন্ট্রি বাদ না যায়</div></div>
+          <button className="pill press" onClick={async () => { haptic('tap'); const err = await enableReminders(); if (err) toast(err); else { haptic('success'); toast('রিমাইন্ডার চালু: দিনে ৬ বার') } setAskRem(false) }}>চালু</button>
+        </div>
+      )}
+      {(txnCount ?? 0) > 0 && sync.status === 'off' && daysSinceBackup() >= 7 && (
+        <button className="card item press" style={{ marginBottom: 12 }} onClick={doExport}>
+          <div className="ic out"><FileUp size={17} /></div>
+          <div className="grow"><div className="t1">ব্যাকআপ নিন</div><div className="t2">{daysSinceBackup() === Infinity ? 'এখনো কোনো ব্যাকআপ নেওয়া হয়নি' : `${daysSinceBackup()} দিন ধরে ব্যাকআপ নেই`}। আরও ট্যাবে ক্লাউড সিঙ্ক চালু করলে আর লাগবে না।</div></div>
+        </button>
+      )}
+
       <div className="cards" ref={cardsRef} onScroll={onCardsScroll}>
-        <div className="hero" role="button" tabIndex={0} onClick={() => { haptic('tap'); onAccounts() }} aria-label="অ্যাকাউন্টের বিস্তারিত">
-          <div className="lab" style={{ display: 'flex', justifyContent: 'space-between' }}><span>মোট ব্যালেন্স (সেভিংস ছাড়া)</span><span style={{ display: 'inline-flex', alignItems: 'center', gap: 2, fontSize: 12 }}>বিস্তারিত <ChevronRight size={14} /></span></div>
+        <div className="hero press-card" role="button" tabIndex={0} onClick={() => { haptic('tap'); onAccounts() }} aria-label="অ্যাকাউন্টের বিস্তারিত">
+          <div className="lab hrow"><span>কারেন্ট ব্যালেন্স</span><span className="hlink">বিস্তারিত <ChevronRight size={14} /></span></div>
           <button className="big masked" onClick={toggle} aria-label={shown ? 'ব্যালেন্স লুকান' : 'ব্যালেন্স দেখুন'}>
             <span>{mask(total)}</span>{shown ? <EyeOff size={20} /> : <Eye size={20} />}
           </button>
@@ -69,35 +108,48 @@ export default function Home({ month, onEdit, goBudget, toast, onAccounts, onSav
             <div><span>আয় আসা বাকি</span><b>{mask(Math.max(0, expected - income))}</b></div>
           </div>
         </div>
-        <div className="hero savings" role="button" tabIndex={0} onClick={() => { haptic('tap'); onAccounts() }} aria-label="সেভিংস">
-          <div className="lab" style={{ display: 'flex', justifyContent: 'space-between' }}><span>সেভিংস</span><span style={{ display: 'inline-flex', alignItems: 'center', gap: 2, fontSize: 12 }}>বিস্তারিত <ChevronRight size={14} /></span></div>
+
+        <div className="hero savings press-card" role="button" tabIndex={0} onClick={() => { haptic('tap'); onAccounts() }} aria-label="সেভিংস">
+          <div className="lab hrow"><span>সেভিংস</span><span className="hlink">বিস্তারিত <ChevronRight size={14} /></span></div>
           <button className="big masked" onClick={toggle} aria-label={shown ? 'লুকান' : 'দেখুন'}>
             <span>{mask(savBal)}</span>{shown ? <EyeOff size={20} /> : <Eye size={20} />}
           </button>
-          <div className="sbar"><i style={{ width: (planned > 0 ? Math.min(100, deposited / planned * 100) : 0) + '%' }} /></div>
           <div className="row">
             <div><span>এই মাসে জমা</span><b>{mask(deposited)}</b></div>
             <div><span>এই মাসে তোলা/খরচ</span><b>{mask(withdrawn)}</b></div>
             <div><span>এ মাসের লক্ষ্য</span><b>{mask(Math.max(0, planned))}</b></div>
           </div>
           <div className="savbtns">
-            <button onClick={e => { e.stopPropagation(); haptic('tap'); onSave('in') }}><Plus size={15} /> জমা করুন</button>
-            <button onClick={e => { e.stopPropagation(); haptic('tap'); onSave('out') }}><Undo2 size={15} /> তুলুন</button>
+            <button className="press" onClick={e => { e.stopPropagation(); haptic('tap'); onSave('in') }}><Plus size={15} /> জমা করুন</button>
+            <button className="press" onClick={e => { e.stopPropagation(); haptic('tap'); onSave('out') }}><Undo2 size={15} /> তুলুন</button>
           </div>
         </div>
-      </div>
-      <div className="dots"><i className={card === 0 ? 'on' : ''} onClick={() => goCard(0)} /><i className={card === 1 ? 'on' : ''} onClick={() => goCard(1)} /></div>
 
-      <div className="eyebrow"><span>বাজেট</span><button onClick={goBudget}>সব দেখুন</button></div>
+        <div className="hero invest press-card" role="button" tabIndex={0} onClick={() => { haptic('tap'); onInvest() }} aria-label="ইনভেস্টমেন্ট">
+          <div className="lab hrow"><span>ইনভেস্টমেন্ট</span><span className="hlink">সব দেখুন <ChevronRight size={14} /></span></div>
+          <button className="big masked" onClick={toggle} aria-label={shown ? 'লুকান' : 'দেখুন'}>
+            <span>{mask(invBal)}</span>{shown ? <EyeOff size={20} /> : <Eye size={20} />}
+          </button>
+          <div className="row">
+            <div><span>মোট প্রফিট</span><b>{mask(profitAll)}</b></div>
+            <div><span>এই মাসে প্রফিট</span><b>{mask(profitMonth)}</b></div>
+            <div><span>সক্রিয়</span><b>{invAccs.filter(a => !a.inv?.closed).length}টা</b></div>
+          </div>
+          <div className="invnext"><TrendingUp size={14} /> {nextProfit ? `পরের প্রফিট ${new Date(nextProfit + 'T00:00:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}` : invAccs.length ? 'পরের প্রফিটের তারিখ নেই' : 'এখনো কোনো ইনভেস্টমেন্ট নেই, ট্যাপ করে যোগ করুন'}</div>
+        </div>
+      </div>
+      <div className="dots">{[0, 1, 2].map(i => <i key={i} className={card === i ? 'on' : ''} onClick={() => goCard(i)} />)}</div>
+
+      <div className="eyebrow"><span>বাজেট{bMonth !== month ? ` · ${monthLabel(bMonth)} থেকে` : ''}</span><button onClick={goBudget}>সব দেখুন</button></div>
       <div className="card list">
-        {(pd?.groups ?? []).map(g => {
-          const ls = (pd?.lines ?? []).filter(l => l.groupId === g.id)
+        {(bpd?.groups ?? []).map(g => {
+          const ls = (bpd?.lines ?? []).filter(l => l.groupId === g.id)
           const alloc = ls.reduce((s, l) => s + l.amount, 0)
           const used = ls.reduce((s, l) => s + (sbl.get(l.id) ?? 0), 0)
           const pct = alloc ? Math.min(100, (used / alloc) * 100) : 0
           const left = alloc - used
           return (
-            <button key={g.id} className="item" onClick={goBudget} style={{ display: 'block' }}>
+            <button key={g.id} className="item press" onClick={goBudget} style={{ display: 'block' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 8 }}>
                 <span className="t1">{g.name}</span>
                 <span className={'amt ' + (left < 0 ? 'neg' : '')}>{left < 0 ? `${fmt(-left)} বেশি` : `${fmt(left)} বাকি`}</span>
@@ -107,7 +159,7 @@ export default function Home({ month, onEdit, goBudget, toast, onAccounts, onSav
             </button>
           )
         })}
-        {!(pd?.groups ?? []).length && <div className="empty">এই মাসের বাজেট এখনো নেই।</div>}
+        {!(bpd?.groups ?? []).length && <div className="empty">এই মাসের বাজেট এখনো নেই।</div>}
       </div>
 
       <div className="eyebrow"><span>সাম্প্রতিক লেনদেন</span></div>

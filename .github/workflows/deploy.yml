@@ -36,6 +36,9 @@ jobs:
           fi
           test -n "$SUB" || { echo "Could not get a workers.dev subdomain"; exit 1; }
           echo "sub=$SUB" >> "$GITHUB_OUTPUT"
+      - name: Install server packages
+        working-directory: worker
+        run: npm ci
       - name: Create the database if it does not exist
         working-directory: worker
         run: |
@@ -64,6 +67,7 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      - run: npm test
       - run: npm run build
         env:
           BASE_PATH: "/${{ github.event.repository.name }}/"
