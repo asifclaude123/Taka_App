@@ -10,7 +10,7 @@ const ALLOWED = [
   'http://localhost:4174',
 ]
 const MAX_BYTES = 1_900_000 // D1 row limit is 2 MB
-const KEEP_BACKUPS = 10
+const KEEP_BACKUPS = 300
 
 const hex = buf => [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join('')
 
@@ -92,6 +92,16 @@ export default {
         const res = await env.DB.batch(stmts)
         if ((res.at(-1)?.meta?.changes ?? 0) !== 1) return json({ error: 'conflict', version: curVersion }, 409)
         return json({ version: next, updatedAt: now })
+      }
+      // Older copies of the vault (still encrypted), so the app can put an earlier state back.
+      if (url.pathname === '/v1/backups' && req.method === 'GET') {
+        const { results } = await env.DB.prepare('SELECT version, updated_at FROM vault_backups WHERE id = ? ORDER BY version DESC LIMIT 300').bind(id).all()
+        return json({ backups: results.map(r => ({ version: r.version, updatedAt: r.updated_at })) })
+      }
+      const bm = url.pathname.match(/^\/v1\/backups\/(\d+)$/)
+      if (bm && req.method === 'GET') {
+        const row = await env.DB.prepare('SELECT version, data, updated_at FROM vault_backups WHERE id = ? AND version = ?').bind(id, Number(bm[1])).first()
+        return row ? json({ version: row.version, updatedAt: row.updated_at, data: row.data }) : json({ error: 'not found' }, 404)
       }
       return json({ error: 'not found' }, 404)
     } catch (e) {
