@@ -4,7 +4,7 @@ import { Home as HomeIc, List, Plus, PieChart, Menu } from 'lucide-react'
 import { db, ensurePlan, ensureSavings, monthOf, restartIfNeeded, restoreBudgetAmounts, seedIfEmpty, todayISO, type Txn } from './db'
 import { budgetMonth } from './lib'
 import { NamesCtx, type Names } from './TxnRow'
-import { startSync, syncEnabled, syncNow } from './sync'
+import { startSync, syncedThisLaunch, syncEnabled, syncNow } from './sync'
 import { refreshReminders } from './reminders'
 import AddSheet from './AddSheet'
 import AccountsSheet from './AccountsSheet'
@@ -36,7 +36,9 @@ export default function App() {
       startSync() // watches every change from here on
       // Get the cloud copy first, so a restart done on another phone is taken, not done twice.
       if (syncEnabled()) { try { await Promise.race([syncNow(), new Promise(r => setTimeout(r, 6000))]) } catch { /* offline */ } }
-      if (await restartIfNeeded()) setRestarted(true)
+      // Only restart when the cloud copy was checked first: a phone that restarts without it can push
+      // ৳0 balances over numbers typed on another phone.
+      if (!syncEnabled() || syncedThisLaunch()) { if (await restartIfNeeded()) setRestarted(true) }
       await restoreBudgetAmounts()
       await ensurePlan(budgetMonth())
       try { await navigator.storage?.persist?.() } catch { /* not supported */ }

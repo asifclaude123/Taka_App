@@ -160,6 +160,44 @@ export async function probe(pass: string) {
   return { hasData: meta.body.version > 0, updatedAt: meta.body.updatedAt as number | null }
 }
 
+// ---------- earlier versions ----------
+export interface Version { version: number; updatedAt: number; current?: boolean }
+
+/** The cloud's current copy plus the older ones it keeps, newest first. */
+export async function listVersions(): Promise<Version[]> {
+  const c = readCfg(); if (!c) return []
+  const [meta, list] = await Promise.all([api('/v1/meta', c.id), api('/v1/backups', c.id)])
+  if (meta.status !== 200 || list.status !== 200) throw new Error('সার্ভারে পৌঁছানো যায়নি')
+  const out: Version[] = []
+  if (meta.body.version > 0) out.push({ version: meta.body.version, updatedAt: meta.body.updatedAt, current: true })
+  for (const b of list.body.backups as Version[]) out.push(b)
+  return out
+}
+
+export async function loadVersion(v: Version): Promise<Snapshot> {
+  const c = readCfg(); if (!c) throw new Error('সিঙ্ক চালু নেই')
+  const r = await api(v.current ? '/v1/vault' : `/v1/backups/${v.version}`, c.id)
+  if (r.status !== 200 || !r.body.data) throw new Error('ভার্সনটা পাওয়া যায়নি')
+  return open(r.body.data, c.key)
+}
+
+/**
+ * Put an earlier state back on this phone and make it the cloud's copy. It gets a new restart number,
+ * so every other phone replaces its data with it instead of merging (merging could bring the wrong
+ * numbers back).
+ */
+export async function restoreSnapshot(snap: Snapshot) {
+  const epoch = Math.max(getEpoch(), snap.epoch ?? 0, 1) + 1
+  await replaceLocal({ ...snap, epoch })
+  localStorage.setItem('taka-budget-restored', '1')
+  const c = readCfg()
+  if (c) { writeCfg({ ...c, dirty: true }); await syncNow() }
+}
+
+/** Whether this launch has heard from the cloud (used before doing anything one-time). */
+export const syncedThisLaunch = () => state.status === 'idle' && (state.lastSync ?? 0) >= launchedAt
+const launchedAt = Date.now()
+
 export function disconnect() { writeCfg(null); set({ status: 'off', lastSync: undefined }) }
 
 let started = false

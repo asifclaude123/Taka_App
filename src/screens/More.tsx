@@ -4,11 +4,12 @@ import { db, uid, type Account } from '../db'
 import { doExport, ImportButton } from '../backup'
 import { ask, askDelete } from '../confirm'
 import SyncCard from '../SyncCard'
+import RestoreSheet from '../RestoreSheet'
 import { AccIcon } from '../AccIcon'
 import { useState } from 'react'
 import { getTheme, setTheme, type Theme } from '../theme'
 import { haptic, hapticsOn, setHaptics } from '../haptics'
-import { Bell, BellRing, Vibrate } from 'lucide-react'
+import { Bell, BellRing, History, Vibrate } from 'lucide-react'
 import { disableReminders, enableReminders, pushSupported, pushWanted, testReminder } from '../reminders'
 const KINDS: Account['kind'][] = ['cash', 'mobile', 'bank', 'card', 'savings'] // investments are managed on their own screen
 import { balanceOf, fmt } from '../lib'
@@ -22,6 +23,7 @@ export default function More({ toast }: { toast: (m: string, undo?: () => void) 
   const all = useLiveQuery(() => db.txns.toArray(), []) ?? []
   const [theme, setT] = useState<Theme>(getTheme())
   const [hap, setHap] = useState(hapticsOn())
+  const [showRestore, setShowRestore] = useState(false)
   const [rem, setRem] = useState(pushWanted())
   const [remBusy, setRemBusy] = useState(false)
   const toggleRem = async () => {
@@ -80,6 +82,13 @@ export default function More({ toast }: { toast: (m: string, undo?: () => void) 
 
       <div className="eyebrow"><span>ক্লাউড সিঙ্ক</span></div>
       <SyncCard toast={toast} />
+      <div className="card list" style={{ marginTop: 8 }}>
+        <button className="item press" onClick={() => setShowRestore(true)}>
+          <div className="ic"><History size={17} /></div>
+          <div className="grow"><div className="t1">আগের ভার্সন ফেরত আনুন</div><div className="t2">ভুল করে কিছু মুছে বা জিরো হয়ে গেলে</div></div>
+        </button>
+      </div>
+      {showRestore && <RestoreSheet onClose={() => setShowRestore(false)} toast={toast} />}
 
       <div className="eyebrow"><span>অ্যাকাউন্ট</span></div>
       <div className="card list">
