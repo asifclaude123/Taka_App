@@ -255,3 +255,10 @@ input, textarea { -webkit-user-select: text; user-select: text; }
 .bigamount::placeholder { color: var(--line); }
 .ed.money.big-in { width: 120px; font-size: 16px; background: var(--white); border: 1px solid var(--line); padding: 8px 10px; margin: 0; border-radius: 10px; }
 .pill { flex: none; height: 34px; padding: 0 16px; border-radius: 999px; background: var(--solid); color: var(--on-solid); font-weight: 800; font-size: 13.5px; }
+
+/* calculator keypad */
+.pad.calc { grid-template-columns: repeat(4, 1fr); }
+.pad.calc button.op { background: var(--track); color: var(--green-ink); font-size: 30px; font-weight: 800; line-height: 1; }
+.amt-col { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; }
+.amt-col .expr { font-size: 15px; font-weight: 600; color: var(--muted); max-width: 100%; overflow: hidden; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.amount-display.small { font-size: 38px; }

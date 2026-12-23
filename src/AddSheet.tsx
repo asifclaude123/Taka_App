@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { ArrowDown, ArrowUpDown, CalendarDays, Check, Delete, Trash2, X } from 'lucide-react'
 import { BUDGET_START } from './ledger'
+import { evaluate, hasOp, OPS, pressKey } from './calc'
 import { db, ensurePlan, monthOf, todayISO, uid, type Txn, type TxnType } from './db'
 import { balanceOf, dayLabel, fmt, usePlanData } from './lib'
 import { AccIcon } from './AccIcon'
@@ -56,16 +57,13 @@ export default function AddSheet({ editing, initialType, initialFrom, initialTo,
   const groups = pd?.groups ?? []
   const lines = pd?.lines ?? []
   const incomes = pd?.incomes ?? []
-  const paisa = Math.round((parseFloat(amount) || 0) * 100)
+  // the amount can be a sum like 20+35+120 (calc.ts); what is saved is its result
+  const paisa = evaluate(amount) ?? 0
   const canSave = paisa > 0 && (type === 'profit' ? !!toId : type !== 'transfer' || (!!fromId && !!toId && fromId !== toId))
 
   const press = (k: string) => {
     haptic('tick')
-    if (k === 'del') return setAmount(a => a.slice(0, -1))
-    if (k === '.' && amount.includes('.')) return
-    if (amount.includes('.') && amount.split('.')[1].length >= 2) return
-    if (amount.replace('.', '').length >= 9) return
-    setAmount(a => (a === '0' && k !== '.' ? k : a + k))
+    setAmount(a => pressKey(a, k))
   }
 
   const commit = async (accountId: string) => {
@@ -108,9 +106,11 @@ export default function AddSheet({ editing, initialType, initialFrom, initialTo,
 
   const display = useMemo(() => {
     if (!amount) return '৳0'
+    if (hasOp(amount)) { const v = evaluate(amount); return v === null ? '—' : fmt(v) }
     const [i, d] = amount.split('.')
     return '৳' + new Intl.NumberFormat('en-IN').format(Number(i || 0)) + (d !== undefined ? '.' + d : '')
   }, [amount])
+  const exprText = hasOp(amount) ? (amount.length > 26 ? '…' + amount.slice(-26) : amount).replace(/([+−×÷])/g, ' $1 ') : ''
 
   const catName = type === 'expense' ? (lineId ? lines.find(l => l.id === lineId)?.name : 'Unplanned') : type === 'income' ? (incomeId ? incomes.find(i => i.id === incomeId)?.name : 'অন্যান্য আয়') : ''
   const notePlaceholder = type === 'transfer' ? 'নোট (ঐচ্ছিক), যেমন: মাসের খরচের জন্য' : `${catName} নিয়ে নোট (ঐচ্ছিক)${type === 'expense' ? ', যেমন: খালুর জন্য পাঞ্জাবি' : ''}`
@@ -197,12 +197,17 @@ export default function AddSheet({ editing, initialType, initialFrom, initialTo,
               <CalendarDays size={14} /> {date === todayISO() ? 'আজ' : dayLabel(date)}
             </button>
             <input ref={dateRef} type="date" value={date} max={todayISO()} onChange={e => setDate(e.target.value || todayISO())} className="hidden-date" />
-            <div className={'amount-display ' + (type === 'expense' ? 'out' : type === 'income' ? 'in' : '')}>{display}</div>
+            <div className="amt-col">
+              {exprText && <div className="expr" aria-label="হিসাব">{exprText}</div>}
+              <div className={'amount-display ' + (exprText ? 'small ' : '') + (type === 'expense' ? 'out' : type === 'income' ? 'in' : '')}>{exprText && display !== '—' ? '= ' : ''}{display}</div>
+            </div>
             <span style={{ width: 64 }} />
           </div>
-          <div className="pad">
-            {['1', '2', '3', '4', '5', '6', '7', '8', '9', '.', '0', 'del'].map(k => (
-              <button key={k} onClick={() => press(k)} aria-label={k === 'del' ? 'মুছুন' : k}>{k === 'del' ? <Delete size={22} /> : k}</button>
+          <div className="pad calc">
+            {['1', '2', '3', '+', '4', '5', '6', '−', '7', '8', '9', '×', '.', '0', 'del', '÷'].map(k => (
+              <button key={k} className={(OPS as readonly string[]).includes(k) ? 'op' : ''} onClick={() => press(k)}
+                onContextMenu={k === 'del' ? e => { e.preventDefault(); haptic('tap'); setAmount('') } : undefined}
+                aria-label={k === 'del' ? 'মুছুন (চেপে ধরলে সব মুছবে)' : k === '−' ? 'বিয়োগ' : k === '×' ? 'গুণ' : k === '÷' ? 'ভাগ' : k === '+' ? 'যোগ' : k}>{k === 'del' ? <Delete size={22} /> : k}</button>
             ))}
           </div>
           <button className="primary" disabled={!canSave} onClick={save}><Check size={20} style={{ verticalAlign: -4, marginRight: 6 }} />সেভ</button>
