@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { ArrowDown, ArrowUpDown, CalendarDays, Check, Delete, Trash2, X } from 'lucide-react'
+import { BUDGET_START } from './ledger'
 import { db, ensurePlan, monthOf, todayISO, uid, type Txn, type TxnType } from './db'
 import { balanceOf, dayLabel, fmt, usePlanData } from './lib'
 import { AccIcon } from './AccIcon'
@@ -26,8 +27,13 @@ export default function AddSheet({ editing, initialType, initialFrom, initialTo,
   const drag = useDragClose(onClose)
 
   const month = monthOf(date)
-  useEffect(() => { ensurePlan(month) }, [month])
-  const pd = usePlanData(month)
+  // Before the budget starts (January 2027) the categories come from the first budget month, so every
+  // expense can still be given its category. Budgets count only their own month's spending, so these
+  // entries are not taken off January's budget.
+  const early = month < BUDGET_START
+  const catMonth = early ? BUDGET_START : month
+  useEffect(() => { ensurePlan(catMonth) }, [catMonth])
+  const pd = usePlanData(catMonth)
   // closed investments take no new money; everything else can be picked
   const accounts = useLiveQuery(() => db.accounts.orderBy('order').filter(a => !a.archived && !(a.kind === 'investment' && a.inv?.closed)).toArray(), []) ?? []
   const isProfit = type === 'profit'
@@ -135,6 +141,7 @@ export default function AddSheet({ editing, initialType, initialFrom, initialTo,
         </div>
 
         <div className="sheet-mid">
+          {early && type !== 'transfer' && groups.length > 0 && <p className="muted" style={{ fontSize: 12.5, margin: '0 2px 8px' }}>খাত জানুয়ারির বাজেটের। বাজেট থেকে টাকা কাটা শুরু হবে ১ জানুয়ারি থেকে।</p>}
           {type === 'expense' && groups.map(g => (
             <div key={g.id}>
               <div className="glabel">{g.name}</div>
