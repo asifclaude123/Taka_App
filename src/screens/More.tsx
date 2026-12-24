@@ -1,7 +1,7 @@
 import { useLiveQuery } from 'dexie-react-hooks'
 import { Download, Plus, Trash2, Upload } from 'lucide-react'
 import { db, uid, type Account } from '../db'
-import { doExport, ImportButton } from '../backup'
+import { doExport, doExportCSV, ImportButton } from '../backup'
 import { ask, askDelete } from '../confirm'
 import SyncCard from '../SyncCard'
 import RestoreSheet from '../RestoreSheet'
@@ -9,7 +9,7 @@ import { AccIcon } from '../AccIcon'
 import { useState } from 'react'
 import { getTheme, setTheme, type Theme } from '../theme'
 import { haptic, hapticsOn, setHaptics } from '../haptics'
-import { Bell, BellRing, History, Vibrate } from 'lucide-react'
+import { BarChart3, Bell, BellRing, FileSpreadsheet, HandCoins, History, Vibrate } from 'lucide-react'
 import { disableReminders, enableReminders, pushSupported, pushWanted, testReminder } from '../reminders'
 const KINDS: Account['kind'][] = ['cash', 'mobile', 'bank', 'card', 'savings'] // investments are managed on their own screen
 import { balanceOf, fmt } from '../lib'
@@ -18,7 +18,7 @@ function Ed({ value, onCommit }: { value: string; onCommit: (v: string) => void 
   return <input className="ed" defaultValue={value} key={value} onBlur={e => { const t = e.target.value.trim(); if (t && t !== value) onCommit(t); else e.target.value = value }} onKeyDown={e => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur() }} />
 }
 
-export default function More({ toast }: { toast: (m: string, undo?: () => void) => void }) {
+export default function More({ toast, onStats, onLoans }: { toast: (m: string, undo?: () => void) => void; onStats: () => void; onLoans: () => void }) {
   const accounts = useLiveQuery(() => db.accounts.orderBy('order').toArray(), []) ?? []
   const all = useLiveQuery(() => db.txns.toArray(), []) ?? []
   const [theme, setT] = useState<Theme>(getTheme())
@@ -52,6 +52,12 @@ export default function More({ toast }: { toast: (m: string, undo?: () => void) 
   return (
     <div className="screen">
       <div className="top"><h1 className="title">আরও</h1></div>
+
+      <div className="moregrid">
+        <button className="mtile wide press" onClick={() => { haptic('tap'); onStats() }}><BarChart3 size={20} /><div><b>হিসাব</b><span>খাতভিত্তিক খরচ, ক্যালেন্ডার, ৬ মাসের ট্রেন্ড</span></div></button>
+        <button className="mtile press" onClick={() => { haptic('tap'); onLoans() }}><HandCoins size={20} /><div><b>ধার-দেনা</b><span>কে কত পাবে</span></div></button>
+        <button className="mtile press" onClick={async () => { haptic('tap'); await doExportCSV() }}><FileSpreadsheet size={20} /><div><b>Excel (CSV)</b><span>সব লেনদেন</span></div></button>
+      </div>
 
       <div className="eyebrow"><span>থিম</span></div>
       <div className="card themepick">
@@ -92,7 +98,7 @@ export default function More({ toast }: { toast: (m: string, undo?: () => void) 
 
       <div className="eyebrow"><span>অ্যাকাউন্ট</span></div>
       <div className="card list">
-        {accounts.filter(a => a.kind !== 'investment').map(a => (
+        {accounts.filter(a => a.kind !== 'investment' && a.kind !== 'loan').map(a => (
           <div key={a.id} className="lrow" style={{ opacity: a.archived ? .5 : 1 }}>
             <div style={{ display: 'flex', gap: 8, alignItems: 'center', minWidth: 0 }}>
               <button className="iconbtn" style={{ color: 'var(--green-ink)', background: 'var(--track)' }} aria-label="ধরন বদলান" onClick={() => db.accounts.update(a.id, { kind: KINDS[(KINDS.indexOf(a.kind) + 1) % KINDS.length] })}><AccIcon kind={a.kind} size={15} /></button>
@@ -104,7 +110,7 @@ export default function More({ toast }: { toast: (m: string, undo?: () => void) 
               onBlur={e => { const p = Math.round((parseFloat(e.target.value) || 0) * 100); if (p !== a.opening) db.accounts.update(a.id, { opening: p }) }} /></div>
           </div>
         ))}
-        <button className="addrow" onClick={() => db.accounts.add({ id: uid(), name: 'নতুন অ্যাকাউন্ট', kind: 'cash', opening: 0, order: accounts.filter(a => a.kind !== 'investment').length })}><Plus size={16} /> অ্যাকাউন্ট যোগ করুন</button>
+        <button className="addrow" onClick={() => db.accounts.add({ id: uid(), name: 'নতুন অ্যাকাউন্ট', kind: 'cash', opening: 0, order: accounts.filter(a => a.kind !== 'investment' && a.kind !== 'loan').length })}><Plus size={16} /> অ্যাকাউন্ট যোগ করুন</button>
       </div>
 
       <div className="eyebrow"><span>ব্যাকআপ</span></div>

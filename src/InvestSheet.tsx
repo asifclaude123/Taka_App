@@ -202,7 +202,7 @@ function Form({ a, accounts, txns, done, toast }: { a?: Account; accounts: Accou
   const [opening, setOpening] = useState(a ? String(a.opening / 100) : '')
   const [source, setSource] = useState<string>('already') // 'already' or an account id (new only)
   const [busy, setBusy] = useState(false)
-  const payFrom = accounts.filter(x => !x.archived && groupOf(x) !== 'investment')
+  const payFrom = accounts.filter(x => !x.archived && (groupOf(x) === 'main' || groupOf(x) === 'savings'))
 
   const save = async () => {
     if (!name.trim()) return toast('নাম দিন')
@@ -275,7 +275,7 @@ function Form({ a, accounts, txns, done, toast }: { a?: Account; accounts: Accou
 
 function Action({ a, kind, accounts, txns, done, toast }: { a: Account; kind: 'deposit' | 'profit' | 'withdraw'; accounts: Account[]; txns: Txn[]; done: () => void; toast: (m: string, undo?: () => void) => void }) {
   const balance = balanceOf(a.id, a.opening, txns)
-  const others = accounts.filter(x => !x.archived && groupOf(x) !== 'investment')
+  const others = accounts.filter(x => !x.archived && (groupOf(x) === 'main' || groupOf(x) === 'savings'))
   const defaultAmt = kind === 'deposit' && a.inv?.installment ? String(a.inv.installment / 100) : kind === 'profit' ? '' : ''
   const [amount, setAmount] = useState(defaultAmt)
   const [date, setDate] = useState(todayISO())

@@ -5,6 +5,7 @@ import { fmt, monthLabel, spentByLine, usePlanData } from '../lib'
 import { haptic } from '../haptics'
 import { BUDGET_START } from '../ledger'
 import { askDelete } from '../confirm'
+import { PaceBar, paceText } from '../PaceBar'
 
 function TextInput({ value, onCommit, className = 'ed', placeholder }: { value: string; onCommit: (v: string) => void; className?: string; placeholder?: string }) {
   const [v, setV] = useState(value)
@@ -49,7 +50,7 @@ export default function Budget({ month, setMonth, toast }: { month: string; setM
     const got = receivedFor(src.id)
     const due = src.expected - got
     if (due <= 0) return toast(`${src.name}: পুরো টাকা পাওয়া হয়ে গেছে`)
-    const acc = (await db.accounts.orderBy('order').filter(a => !a.archived && a.kind !== 'savings' && a.kind !== 'investment').first())
+    const acc = (await db.accounts.orderBy('order').filter(a => !a.archived && a.kind !== 'savings' && a.kind !== 'investment' && a.kind !== 'loan').first())
     if (!acc) return
     const today = todayISO()
     const id = uid()
@@ -146,7 +147,8 @@ export default function Budget({ month, setMonth, toast }: { month: string; setM
                   <button className="iconbtn" onClick={() => delGroup(g)} aria-label="গ্রুপ বাদ দিন"><Trash2 size={15} /></button>
                 </div>
                 <div className="r2"><span>খরচ {fmt(used)}</span><span style={{ color: left < 0 ? 'var(--expense)' : 'var(--green)', fontWeight: 700 }}>{left < 0 ? `${fmt(-left)} বেশি` : `${fmt(left)} বাকি`}</span></div>
-                <div className={'bar' + (left < 0 ? ' over' : '')}><i style={{ width: (alloc ? Math.min(100, used / alloc * 100) : 0) + '%' }} /></div>
+                <PaceBar alloc={alloc} used={used} month={month} />
+                {paceText(alloc, used, month) && <div className="pacetxt">{paceText(alloc, used, month)}</div>}
               </div>
               <div className="list" style={{ borderTop: '1px solid var(--line)' }}>
                 {ls.map(l => {

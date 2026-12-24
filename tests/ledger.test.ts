@@ -117,3 +117,28 @@ describe('investment dates', () => {
     expect(estProfitPerPeriod(10000000, undefined, 'monthly')).toBe(0)
   })
 })
+
+import { budgetPace, daysInMonth, groupOf as gOf, monthTotals, spendByCategory, spendByDay, toCSV } from '../src/ledger'
+describe('v2.4 helpers', () => {
+  it('days in month', () => { expect(daysInMonth('2027-02')).toBe(28); expect(daysInMonth('2028-02')).toBe(29); expect(daysInMonth('2027-01')).toBe(31) })
+  it('pace: per day from today, today included', () => {
+    const p = budgetPace(3100000, 1000000, '2027-01', '2027-01-11')!
+    expect(p.daysLeft).toBe(21); expect(p.perDay).toBe(100000); expect(p.fast).toBe(false)
+    expect(budgetPace(3100000, 2000000, '2027-01', '2027-01-11')!.fast).toBe(true)
+    expect(budgetPace(100, 200, '2027-01', '2027-01-31')!.perDay).toBe(0)
+    expect(budgetPace(100, 0, '2027-02', '2027-01-31')).toBeNull()
+    expect(budgetPace(0, 0, '2027-01', '2027-01-05')).toBeNull()
+  })
+  it('loan accounts are their own group (not in current balance)', () => expect(gOf({ kind: 'loan' })).toBe('loan'))
+  const tx = (o: object) => ({ id: Math.random().toString(), amount: 100, accountId: 'a', createdAt: 0, updatedAt: 0, ...o }) as never
+  it('spend by day lists every day', () => {
+    const d = spendByDay('2027-02', [tx({ type: 'expense', date: '2027-02-03' }), tx({ type: 'expense', date: '2027-02-03' }), tx({ type: 'income', date: '2027-02-03' }), tx({ type: 'expense', date: '2027-03-01' })])
+    expect(d.length).toBe(28); expect(d[2]).toEqual({ date: '2027-02-03', amount: 200 }); expect(d.reduce((s, x) => s + x.amount, 0)).toBe(200)
+  })
+  it('month totals and categories', () => {
+    const ts = [tx({ type: 'expense', date: '2027-01-02', budgetLineId: 'l1' }), tx({ type: 'expense', date: '2027-01-03', amount: 300 }), tx({ type: 'income', date: '2027-01-04', amount: 900 }), tx({ type: 'transfer', date: '2027-01-04', amount: 5000 })]
+    expect(monthTotals(['2027-01'], ts)).toEqual([{ month: '2027-01', income: 900, expense: 400 }])
+    expect(spendByCategory(ts, id => (id === 'l1' ? 'বাজার' : undefined))).toEqual([{ name: 'Unplanned', amount: 300, count: 1 }, { name: 'বাজার', amount: 100, count: 1 }])
+  })
+  it('csv quotes commas, quotes and newlines', () => expect(toCSV([['a,b', 'x"y', 'n\nl', 5]])).toBe('"a,b","x""y","n\nl",5'))
+})

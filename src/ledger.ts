@@ -21,9 +21,9 @@ export const TABLES = ['accounts', 'origins', 'plans', 'incomes', 'groups', 'lin
 export const RESET_EPOCH = 1
 export const BUDGET_START = '2027-01'
 
-export type AccountGroup = 'main' | 'savings' | 'investment'
+export type AccountGroup = 'main' | 'savings' | 'investment' | 'loan'
 export const groupOf = (a?: Pick<Account, 'kind'>): AccountGroup =>
-  a?.kind === 'savings' ? 'savings' : a?.kind === 'investment' ? 'investment' : 'main'
+  a?.kind === 'savings' ? 'savings' : a?.kind === 'investment' ? 'investment' : a?.kind === 'loan' ? 'loan' : 'main'
 
 /**
  * Balance of one account.
@@ -181,3 +181,65 @@ export function pullDecision(remoteEpoch: number, localEpoch: number, localDirty
   if (remoteEpoch < localEpoch) return 'keep-local' // this phone restarted: its data replaces the cloud
   return localDirty ? 'merge' : 'replace'
 }
+
+// ---------- budget pace ----------
+export const daysInMonth = (month: string) => { const [y, m] = month.split('-').map(Number); return new Date(y, m, 0).getDate() }
+
+/**
+ * How a budget is going this month: how much can be spent per day from today (today included),
+ * where today sits on the month (for the marker on the bar), and whether spending is ahead of the
+ * month's pace. null for any month other than today's.
+ */
+export function budgetPace(alloc: number, used: number, month: string, today: string) {
+  if (today.slice(0, 7) !== month || alloc <= 0) return null
+  const dim = daysInMonth(month)
+  const day = Number(today.slice(8, 10))
+  const daysLeft = dim - day + 1
+  const left = alloc - used
+  return {
+    daysLeft,
+    perDay: left > 0 ? Math.floor(left / daysLeft) : 0,
+    todayPct: (day / dim) * 100,
+    fast: used > (alloc * day) / dim, // spent more than the share of days gone by
+  }
+}
+
+// ---------- loans (one account per person) ----------
+/** Positive: the person owes you. Negative: you owe them. */
+export const loanBalance = (a: Account, txns: Txn[]) => balanceOf(a.id, a.opening, txns)
+
+// ---------- spending summary ----------
+export interface DaySpend { date: string; amount: number }
+/** Expense total per day of a month, every day listed (0 when nothing was spent). */
+export function spendByDay(month: string, txns: Txn[]): DaySpend[] {
+  const m = new Map<string, number>()
+  for (const t of txns) if (t.type === 'expense' && t.date.startsWith(month)) m.set(t.date, (m.get(t.date) ?? 0) + t.amount)
+  return Array.from({ length: daysInMonth(month) }, (_, i) => {
+    const date = `${month}-${String(i + 1).padStart(2, '0')}`
+    return { date, amount: m.get(date) ?? 0 }
+  })
+}
+
+/** Income and expense per month for the months given (oldest first). */
+export function monthTotals(months: string[], txns: Txn[]) {
+  return months.map(month => {
+    let income = 0, expense = 0
+    for (const t of txns) if (t.date.startsWith(month)) { if (t.type === 'income') income += t.amount; else if (t.type === 'expense') expense += t.amount }
+    return { month, income, expense }
+  })
+}
+
+/** Expense per category name (budget line name, or "Unplanned"), biggest first. */
+export function spendByCategory(txns: Txn[], lineName: (id?: string) => string | undefined) {
+  const m = new Map<string, { amount: number; count: number }>()
+  for (const t of txns) if (t.type === 'expense') {
+    const k = lineName(t.budgetLineId) ?? 'Unplanned'
+    const cur = m.get(k) ?? { amount: 0, count: 0 }
+    m.set(k, { amount: cur.amount + t.amount, count: cur.count + 1 })
+  }
+  return [...m.entries()].map(([name, v]) => ({ name, ...v })).sort((a, b) => b.amount - a.amount)
+}
+
+// ---------- CSV ----------
+const csvCell = (v: string | number | undefined) => { const s = v === undefined ? '' : String(v); return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s }
+export function toCSV(rows: (string | number | undefined)[][]) { return rows.map(r => r.map(csvCell).join(',')).join('\r\n') }

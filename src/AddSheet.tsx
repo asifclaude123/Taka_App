@@ -36,7 +36,7 @@ export default function AddSheet({ editing, initialType, initialFrom, initialTo,
   useEffect(() => { ensurePlan(catMonth) }, [catMonth])
   const pd = usePlanData(catMonth)
   // closed investments take no new money; everything else can be picked
-  const accounts = useLiveQuery(() => db.accounts.orderBy('order').filter(a => !a.archived && !(a.kind === 'investment' && a.inv?.closed)).toArray(), []) ?? []
+  const accounts = useLiveQuery(() => db.accounts.orderBy('order').filter(a => (!a.archived || a.id === editing?.accountId || a.id === editing?.toAccountId) && !(a.kind === 'investment' && a.inv?.closed) && (a.kind !== 'loan' || a.id === editing?.accountId || a.id === editing?.toAccountId)).toArray(), [editing]) ?? []
   const isProfit = type === 'profit'
   const allTxns = useLiveQuery(() => db.txns.toArray(), []) ?? []
   const lastAcc = useMemo(() => [...allTxns].sort((a, b) => b.createdAt - a.createdAt).find(t => t.type === type)?.accountId, [allTxns, type])
@@ -221,7 +221,7 @@ export default function AddSheet({ editing, initialType, initialFrom, initialTo,
                 <b className="num" style={{ marginLeft: 'auto' }}>{display}</b>
               </div>
               <div className="accgrid">
-                {accounts.filter(a => type === 'income' ? groupOf(a) === 'main' : groupOf(a) !== 'investment').map(a => (
+                {accounts.filter(a => type === 'income' ? groupOf(a) === 'main' : groupOf(a) === 'main' || groupOf(a) === 'savings').map(a => (
                   <button key={a.id} className={'acc big' + ((editing?.accountId ?? lastAcc) === a.id ? ' last' : '')} onClick={() => commit(a.id)}>
                     <AccIcon kind={a.kind} size={18} />
                     <span>{a.name}</span>

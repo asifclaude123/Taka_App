@@ -2,6 +2,30 @@ import { useRef, type ReactNode } from 'react'
 import { db, ensurePlan, exportAll, importAll, todayISO } from './db'
 import { budgetMonth } from './lib'
 import { ask } from './confirm'
+import { toCSV } from './ledger'
+
+const TYPE_BN: Record<string, string> = { expense: 'খরচ', income: 'আয়', transfer: 'ট্রান্সফার', profit: 'প্রফিট' }
+
+/** Every transaction as a CSV file that opens in Excel or Google Sheets (Bangla kept with a BOM). */
+export async function doExportCSV() {
+  const [txns, accounts, lines, incomes] = await Promise.all([db.txns.toArray(), db.accounts.toArray(), db.lines.toArray(), db.incomes.toArray()])
+  const acc = new Map(accounts.map(a => [a.id, a.name]))
+  const line = new Map(lines.map(l => [l.id, l.name]))
+  const inc = new Map(incomes.map(i => [i.id, i.name]))
+  const rows: (string | number | undefined)[][] = [['Date', 'Type', 'Amount (BDT)', 'Category', 'From', 'To', 'Note']]
+  for (const t of [...txns].sort((a, b) => a.date.localeCompare(b.date) || a.createdAt - b.createdAt)) {
+    const cat = t.type === 'expense' ? (line.get(t.budgetLineId ?? '') ?? 'Unplanned') : t.type === 'income' ? (inc.get(t.incomeSourceId ?? '') ?? 'অন্যান্য') : ''
+    const into = t.type === 'transfer' || t.type === 'profit'
+    rows.push([t.date, TYPE_BN[t.type] ?? t.type, (t.amount / 100).toFixed(2), cat, t.type === 'income' ? '' : acc.get(t.accountId), t.type === 'income' ? acc.get(t.accountId) : into ? acc.get(t.toAccountId ?? '') : '', t.note])
+  }
+  const blob = new Blob(['\ufeff' + toCSV(rows)], { type: 'text/csv;charset=utf-8' })
+  const name = `taka-transactions-${todayISO()}.csv`
+  const f = new File([blob], name, { type: 'text/csv' })
+  if (navigator.canShare?.({ files: [f] })) { try { await navigator.share({ files: [f], title: name }); return } catch { /* fall back */ } }
+  const a = document.createElement('a')
+  a.href = URL.createObjectURL(blob); a.download = name; a.click()
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000)
+}
 
 export async function doExport() {
   const data = await exportAll()

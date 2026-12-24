@@ -15,7 +15,7 @@ export interface InvestInfo {
 }
 export interface Account {
   id: string; name: string
-  kind: 'cash' | 'mobile' | 'bank' | 'card' | 'savings' | 'investment'
+  kind: 'cash' | 'mobile' | 'bank' | 'card' | 'savings' | 'investment' | 'loan' // loan = one person you lent to or borrowed from
   opening: number; order: number; archived?: boolean
   inv?: InvestInfo            // only for kind 'investment'
 }

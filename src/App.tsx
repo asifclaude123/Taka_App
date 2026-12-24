@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { Home as HomeIc, List, Plus, PieChart, Menu } from 'lucide-react'
-import { db, ensurePlan, ensureSavings, monthOf, restartIfNeeded, restoreBudgetAmounts, seedIfEmpty, todayISO, type Txn } from './db'
+import { RESET_EPOCH } from './ledger'
+import { db, getEpoch, ensurePlan, ensureSavings, monthOf, restartIfNeeded, restoreBudgetAmounts, seedIfEmpty, todayISO, type Txn } from './db'
 import { budgetMonth } from './lib'
 import { NamesCtx, type Names } from './TxnRow'
 import { startSync, syncedThisLaunch, syncEnabled, syncNow } from './sync'
@@ -9,7 +10,10 @@ import { refreshReminders } from './reminders'
 import AddSheet from './AddSheet'
 import AccountsSheet from './AccountsSheet'
 import InvestSheet, { type InvView } from './InvestSheet'
+import LoanSheet, { type LoanView } from './LoanSheet'
+import StatsSheet from './StatsSheet'
 import { haptic } from './haptics'
+import { ghostClose, softly } from './motion'
 import { ask, ConfirmHost } from './confirm'
 import { LogOut } from 'lucide-react'
 import Home from './screens/Home'
@@ -35,7 +39,11 @@ export default function App() {
       await ensureSavings()
       startSync() // watches every change from here on
       // Get the cloud copy first, so a restart done on another phone is taken, not done twice.
-      if (syncEnabled()) { try { await Promise.race([syncNow(), new Promise(r => setTimeout(r, 6000))]) } catch { /* offline */ } }
+      // Only needed while the one-time restart is still pending; otherwise open at once and sync behind.
+      if (syncEnabled()) {
+        if (getEpoch() < RESET_EPOCH) { try { await Promise.race([syncNow(), new Promise(r => setTimeout(r, 6000))]) } catch { /* offline */ } }
+        else void syncNow().catch(() => { /* offline: tries again later */ })
+      }
       // Only restart when the cloud copy was checked first: a phone that restarts without it can push
       // ৳0 balances over numbers typed on another phone.
       if (!syncEnabled() || syncedThisLaunch()) { if (await restartIfNeeded()) setRestarted(true) }
@@ -80,6 +88,10 @@ export default function App() {
   const [showAccounts, setShowAccounts] = useState<false | 'view' | 'set'>(false)
   const [invStack, setInvStack] = useState<InvView[]>([])
   const invRef = useRef(invStack); invRef.current = invStack
+  const [loanStack, setLoanStack] = useState<LoanView[]>([])
+  const loanRef = useRef(loanStack); loanRef.current = loanStack
+  const [showStats, setShowStats] = useState(false)
+  const statsRef = useRef(showStats); statsRef.current = showStats
   const [exitAsk, setExitAsk] = useState(false)
   const tabRef = useRef(tab); tabRef.current = tab
   const sheetRef = useRef(sheet); sheetRef.current = sheet
@@ -89,11 +101,17 @@ export default function App() {
   useEffect(() => {
     if (history.state?.taka !== 'guard') history.pushState({ taka: 'guard' }, '')
     const onPop = () => {
+      // a sheet is closing (not just moving to another view inside it): animate it away
+      const loanDepth = history.state?.taka === 'loan' ? Number(history.state.depth) || 0 : 0
+      const invDepth = history.state?.taka === 'inv' ? Number(history.state.depth) || 0 : 0
+      if (sheetRef.current || (invRef.current.length && !invDepth) || (!invRef.current.length && loanRef.current.length && !loanDepth) || (!invRef.current.length && !loanRef.current.length && (statsRef.current || accRef.current))) ghostClose()
       if (sheetRef.current) setSheet(null)
       // history.go(-n) fires one popstate, so read the depth we landed on instead of popping one
       else if (invRef.current.length) { const d = history.state?.taka === 'inv' ? Number(history.state.depth) || 0 : 0; setInvStack(st => st.slice(0, d)) }
+      else if (loanRef.current.length) { const d = history.state?.taka === 'loan' ? Number(history.state.depth) || 0 : 0; setLoanStack(st => st.slice(0, d)) }
+      else if (statsRef.current) setShowStats(false)
       else if (accRef.current) setShowAccounts(false)
-      else if (tabRef.current !== 'home') setTab('home')
+      else if (tabRef.current !== 'home') softly(() => setTab('home'))
       else { haptic('warn'); guardRef.current = false; setExitAsk(true) } // left the guard entry: ask first
     }
     window.addEventListener('popstate', onPop)
@@ -111,9 +129,9 @@ export default function App() {
     if (t === tab) return
     haptic('tap')
     ensureGuard()
-    if (tab === 'home') { history.pushState({ taka: 'tab' }, ''); setTab(t) }
+    if (tab === 'home') { history.pushState({ taka: 'tab' }, ''); softly(() => setTab(t)) }
     else if (t === 'home') history.back()
-    else setTab(t)
+    else softly(() => setTab(t))
   }
   const openSheet = (s: { editing?: Txn; type?: 'expense' | 'income' | 'transfer'; from?: string; to?: string }) => {
     ensureGuard()
@@ -128,6 +146,10 @@ export default function App() {
   const invBack = () => history.back()
   const invCloseAll = () => { const n = invRef.current.length; if (n) history.go(-n) }
   const openInvest = () => invPush({ v: 'list' })
+  const loanPush = (v: LoanView) => { ensureGuard(); const depth = loanRef.current.length + 1; history.pushState({ taka: 'loan', depth }, ''); loanRef.current = [...loanRef.current, v]; setLoanStack(loanRef.current) }
+  const loanCloseAll = () => { const n = loanRef.current.length; if (n) history.go(-n) }
+  const openLoans = () => loanPush({ v: 'list' })
+  const openStats = () => { ensureGuard(); history.pushState({ taka: 'stats' }, ''); setShowStats(true) }
 
   if (!ready) return <div className="app" />
 
@@ -139,10 +161,10 @@ export default function App() {
   return (
     <NamesCtx.Provider value={names}>
       <div className="app">
-        {tab === 'home' && <Home month={monthOf(todayISO())} onEdit={onEdit} goBudget={() => { setBMonth(budgetMonth()); goTab('budget') }} toast={toast} bMonth={bMonth} onAccounts={openAccounts} onInvest={openInvest} onSave={(dir: 'in' | 'out') => openSheet(dir === 'in' ? { type: 'transfer', to: 'savings' } : { type: 'transfer', from: 'savings' })} />}
+        {tab === 'home' && <Home month={monthOf(todayISO())} onEdit={onEdit} goBudget={() => { setBMonth(budgetMonth()); goTab('budget') }} toast={toast} bMonth={bMonth} onAccounts={openAccounts} onInvest={openInvest} onStats={openStats} onLoans={openLoans} onSave={(dir: 'in' | 'out') => openSheet(dir === 'in' ? { type: 'transfer', to: 'savings' } : { type: 'transfer', from: 'savings' })} />}
         {tab === 'txns' && <Transactions month={month} setMonth={setMonth} onEdit={onEdit} />}
         {tab === 'budget' && <Budget month={bMonth} setMonth={setBMonth} toast={toast} />}
-        {tab === 'more' && <More toast={toast} />}
+        {tab === 'more' && <More toast={toast} onStats={openStats} onLoans={openLoans} />}
       </div>
       <div className="tabs"><nav>
         <TabBtn id="home" label="Home" icon={<HomeIc size={22} />} />
@@ -153,6 +175,8 @@ export default function App() {
       </nav></div>
       {showAccounts && <AccountsSheet mode={showAccounts} toast={toast} onClose={() => history.back()} onTransfer={(from?: string) => openSheet({ type: 'transfer', from })} onInvest={() => { setShowAccounts(false); history.replaceState({ taka: 'inv', depth: 1 }, ''); invRef.current = [{ v: 'list' }]; setInvStack(invRef.current) }} />}
       {invStack.length > 0 && <InvestSheet view={invStack[invStack.length - 1]} push={invPush} back={invBack} closeAll={invCloseAll} toast={toast} onEditTxn={onEdit} />}
+      {showStats && <StatsSheet onClose={() => history.back()} onEdit={onEdit} />}
+      {loanStack.length > 0 && <LoanSheet view={loanStack[loanStack.length - 1]} push={loanPush} back={() => history.back()} closeAll={loanCloseAll} toast={toast} onEditTxn={onEdit} />}
       {sheet && <AddSheet editing={sheet.editing} initialType={sheet.type} initialFrom={sheet.from} initialTo={sheet.to} onClose={closeSheet} onSaved={toast} />}
       {exitAsk && (
         <div className="exitpop" onClick={stay}>

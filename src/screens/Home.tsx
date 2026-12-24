@@ -1,10 +1,25 @@
 import { useLiveQuery } from 'dexie-react-hooks'
-import { useRef, useState } from 'react'
-import { Bell, ChevronRight, Cloud, CloudOff, Eye, EyeOff, FileUp, Plus, TrendingUp, Undo2, Wallet } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import { BarChart3, Bell, ChevronRight, HandCoins, Cloud, CloudOff, Eye, EyeOff, FileUp, Plus, TrendingUp, Undo2, Wallet } from 'lucide-react'
 import { db, type Txn } from '../db'
 import { fmt, monthLabel, spentByLine, usePlanData } from '../lib'
 import { balanceOf, groupOf, nextProfitDate } from '../ledger'
 import TxnRow from '../TxnRow'
+import { PaceBar, paceText } from '../PaceBar'
+
+/** Counts up from 0 when a hidden amount is revealed, then follows the value. */
+function CountUp({ v }: { v: number }) {
+  const [x, setX] = useState(0)
+  const done = useRef(false)
+  useEffect(() => {
+    if (done.current || matchMedia('(prefers-reduced-motion: reduce)').matches) { done.current = true; setX(v); return }
+    let raf = 0; const t0 = performance.now()
+    const step = (t: number) => { const k = Math.min(1, (t - t0) / 520); setX(Math.round(v * (1 - Math.pow(1 - k, 3)))); if (k < 1) raf = requestAnimationFrame(step); else done.current = true }
+    raf = requestAnimationFrame(step)
+    return () => cancelAnimationFrame(raf)
+  }, [v])
+  return <>{fmt(x)}</>
+}
 import { daysSinceBackup, doExport, ImportButton } from '../backup'
 import { useSyncState } from '../sync'
 import { statusText } from '../SyncCard'
@@ -18,9 +33,11 @@ interface Props {
   onAccounts: (mode?: 'view' | 'set') => void
   onSave: (dir: 'in' | 'out') => void
   onInvest: () => void
+  onStats: () => void
+  onLoans: () => void
 }
 
-export default function Home({ month, bMonth, onEdit, goBudget, toast, onAccounts, onSave, onInvest }: Props) {
+export default function Home({ month, bMonth, onEdit, goBudget, toast, onAccounts, onSave, onInvest, onStats, onLoans }: Props) {
   const [shown, setShown] = useState(false)
   const toggle = (e: React.MouseEvent) => { e.stopPropagation(); haptic('tap'); setShown(v => !v) }
   const mask = (p: number) => shown ? fmt(p) : '৳ ••••••'
@@ -40,7 +57,7 @@ export default function Home({ month, bMonth, onEdit, goBudget, toast, onAccount
   const today = todayISO()
 
   const bal = (id: string, opening: number) => balanceOf(id, opening, all)
-  const inGroup = (g: 'main' | 'savings' | 'investment') => accounts.filter(a => groupOf(a) === g)
+  const inGroup = (g: 'main' | 'savings' | 'investment' | 'loan') => accounts.filter(a => groupOf(a) === g)
   const ids = (g: 'main' | 'savings' | 'investment') => new Set(inGroup(g).map(a => a.id))
   const sav = ids('savings'), inv = ids('investment')
   const total = inGroup('main').reduce((s, a) => s + bal(a.id, a.opening), 0)
@@ -59,6 +76,10 @@ export default function Home({ month, bMonth, onEdit, goBudget, toast, onAccount
   const profitMonth = mt.filter(t => t.type === 'profit' && inv.has(t.accountId)).reduce((s, t) => s + t.amount, 0)
   const nextProfit = invAccs.map(a => a.inv && nextProfitDate(a.inv, today)).filter(Boolean).sort()[0] as string | undefined
   const sbl = spentByLine(bpd?.monthTxns ?? [])
+  const loans = inGroup('loan').filter(a => !a.archived).map(a => bal(a.id, a.opening))
+  const owedToMe = loans.reduce((s, b) => s + Math.max(0, b), 0)
+  const iOwe = loans.reduce((s, b) => s + Math.max(0, -b), 0)
+  const todaySpent = all.filter(t => t.type === 'expense' && t.date === today).reduce((s, t) => s + t.amount, 0)
   const nothingYet = txnCount === 0 && accounts.every(a => a.opening === 0)
   const [askRem, setAskRem] = useState(() => pushSupported() && !pushWanted() && localStorage.getItem('taka-push') !== 'off')
 
@@ -100,7 +121,7 @@ export default function Home({ month, bMonth, onEdit, goBudget, toast, onAccount
         <div className="hero press-card" role="button" tabIndex={0} onClick={() => { haptic('tap'); onAccounts() }} aria-label="অ্যাকাউন্টের বিস্তারিত">
           <div className="lab hrow"><span>কারেন্ট ব্যালেন্স</span><span className="hlink">বিস্তারিত <ChevronRight size={14} /></span></div>
           <button className="big masked" onClick={toggle} aria-label={shown ? 'ব্যালেন্স লুকান' : 'ব্যালেন্স দেখুন'}>
-            <span>{mask(total)}</span>{shown ? <EyeOff size={20} /> : <Eye size={20} />}
+            <span>{shown ? <CountUp v={total} /> : mask(total)}</span>{shown ? <EyeOff size={20} /> : <Eye size={20} />}
           </button>
           <div className="row">
             <div><span>এই মাসে আয়</span><b>{mask(income)}</b></div>
@@ -112,7 +133,7 @@ export default function Home({ month, bMonth, onEdit, goBudget, toast, onAccount
         <div className="hero savings press-card" role="button" tabIndex={0} onClick={() => { haptic('tap'); onAccounts() }} aria-label="সেভিংস">
           <div className="lab hrow"><span>সেভিংস</span><span className="hlink">বিস্তারিত <ChevronRight size={14} /></span></div>
           <button className="big masked" onClick={toggle} aria-label={shown ? 'লুকান' : 'দেখুন'}>
-            <span>{mask(savBal)}</span>{shown ? <EyeOff size={20} /> : <Eye size={20} />}
+            <span>{shown ? <CountUp v={savBal} /> : mask(savBal)}</span>{shown ? <EyeOff size={20} /> : <Eye size={20} />}
           </button>
           <div className="row">
             <div><span>এই মাসে জমা</span><b>{mask(deposited)}</b></div>
@@ -128,7 +149,7 @@ export default function Home({ month, bMonth, onEdit, goBudget, toast, onAccount
         <div className="hero invest press-card" role="button" tabIndex={0} onClick={() => { haptic('tap'); onInvest() }} aria-label="ইনভেস্টমেন্ট">
           <div className="lab hrow"><span>ইনভেস্টমেন্ট</span><span className="hlink">সব দেখুন <ChevronRight size={14} /></span></div>
           <button className="big masked" onClick={toggle} aria-label={shown ? 'লুকান' : 'দেখুন'}>
-            <span>{mask(invBal)}</span>{shown ? <EyeOff size={20} /> : <Eye size={20} />}
+            <span>{shown ? <CountUp v={invBal} /> : mask(invBal)}</span>{shown ? <EyeOff size={20} /> : <Eye size={20} />}
           </button>
           <div className="row">
             <div><span>মোট প্রফিট</span><b>{mask(profitAll)}</b></div>
@@ -140,13 +161,25 @@ export default function Home({ month, bMonth, onEdit, goBudget, toast, onAccount
       </div>
       <div className="dots">{[0, 1, 2].map(i => <i key={i} className={card === i ? 'on' : ''} onClick={() => goCard(i)} />)}</div>
 
+      <div className="tiles">
+        <button className="tile press" onClick={() => { haptic('tap'); onStats() }}>
+          <span className="ti"><BarChart3 size={18} /></span>
+          <b>হিসাব</b>
+          <span className="ts">আজ খরচ {mask(todaySpent)}</span>
+        </button>
+        <button className="tile press" onClick={() => { haptic('tap'); onLoans() }}>
+          <span className="ti loan"><HandCoins size={18} /></span>
+          <b>ধার-দেনা</b>
+          <span className="ts">{owedToMe || iOwe ? <>পাবেন {mask(owedToMe)}{iOwe ? <> · দেবেন {mask(iOwe)}</> : null}</> : 'কেউ ধার নেয়নি'}</span>
+        </button>
+      </div>
+
       <div className="eyebrow"><span>বাজেট{bMonth !== month ? ` · ${monthLabel(bMonth)} থেকে` : ''}</span><button onClick={goBudget}>সব দেখুন</button></div>
       <div className="card list">
         {(bpd?.groups ?? []).map(g => {
           const ls = (bpd?.lines ?? []).filter(l => l.groupId === g.id)
           const alloc = ls.reduce((s, l) => s + l.amount, 0)
           const used = ls.reduce((s, l) => s + (sbl.get(l.id) ?? 0), 0)
-          const pct = alloc ? Math.min(100, (used / alloc) * 100) : 0
           const left = alloc - used
           return (
             <button key={g.id} className="item press" onClick={goBudget} style={{ display: 'block' }}>
@@ -154,8 +187,8 @@ export default function Home({ month, bMonth, onEdit, goBudget, toast, onAccount
                 <span className="t1">{g.name}</span>
                 <span className={'amt ' + (left < 0 ? 'neg' : '')}>{left < 0 ? `${fmt(-left)} বেশি` : `${fmt(left)} বাকি`}</span>
               </div>
-              <div className={'bar' + (left < 0 ? ' over' : '')}><i style={{ width: pct + '%' }} /></div>
-              <div className="t2" style={{ marginTop: 6 }}>{fmt(used)} / {fmt(alloc)}</div>
+              <PaceBar alloc={alloc} used={used} month={bMonth} />
+              <div className="t2" style={{ marginTop: 6, display: 'flex', justifyContent: 'space-between', gap: 8 }}><span>{fmt(used)} / {fmt(alloc)}</span><span>{paceText(alloc, used, bMonth)}</span></div>
             </button>
           )
         })}
