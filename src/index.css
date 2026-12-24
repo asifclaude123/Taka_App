@@ -355,3 +355,13 @@ html { scroll-behavior: auto; }
 /* solid bottom bar (v2.4.1) */
 .tabs .fab { box-shadow: 0 0 0 5px var(--card), 0 10px 22px -10px rgba(15,42,27,.7); }
 .tab { font-size: 11px; }
+
+/* theme picker: segmented control with a sliding thumb (v2.4.2) */
+.themeseg { position: relative; display: grid; grid-template-columns: repeat(3, 1fr); padding: 4px; border-radius: 16px; background: var(--card); border: 1px solid var(--line); }
+.themeseg .thumb { position: absolute; top: 4px; bottom: 4px; left: 4px; width: calc((100% - 8px) / 3); border-radius: 12px; background: var(--solid); box-shadow: 0 6px 16px -8px rgba(15,42,27,.6);
+  transform: translateX(calc(var(--i, 0) * 100%)); transition: transform .38s cubic-bezier(.32,.72,0,1); }
+.themeseg button { position: relative; z-index: 1; display: flex; align-items: center; justify-content: center; gap: 7px; height: 44px; border-radius: 12px; font-weight: 700; font-size: 14px; color: var(--muted); transition: color .25s; }
+.themeseg button.on { color: var(--on-solid); }
+.themeseg button.on svg { color: var(--solid-accent); }
+.themeseg button:active { transform: scale(.96); }
+.themehint { margin: 8px 6px 0; font-size: 12.5px; color: var(--muted); }

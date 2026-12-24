@@ -9,10 +9,13 @@ import { AccIcon } from '../AccIcon'
 import { useState } from 'react'
 import { getTheme, setTheme, type Theme } from '../theme'
 import { haptic, hapticsOn, setHaptics } from '../haptics'
+import { Leaf, Smartphone, Sun } from 'lucide-react'
 import { BarChart3, Bell, BellRing, FileSpreadsheet, HandCoins, History, Vibrate } from 'lucide-react'
 import { disableReminders, enableReminders, pushSupported, pushWanted, testReminder } from '../reminders'
 const KINDS: Account['kind'][] = ['cash', 'mobile', 'bank', 'card', 'savings'] // investments are managed on their own screen
 import { balanceOf, fmt } from '../lib'
+
+const THEMES: [Theme, string, typeof Sun][] = [['white', 'সাদা', Sun], ['green', 'সবুজ', Leaf], ['auto', 'অটো', Smartphone]]
 
 function Ed({ value, onCommit }: { value: string; onCommit: (v: string) => void }) {
   return <input className="ed" defaultValue={value} key={value} onBlur={e => { const t = e.target.value.trim(); if (t && t !== value) onCommit(t); else e.target.value = value }} onKeyDown={e => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur() }} />
@@ -60,13 +63,15 @@ export default function More({ toast, onStats, onLoans }: { toast: (m: string, u
       </div>
 
       <div className="eyebrow"><span>থিম</span></div>
-      <div className="card themepick">
-        {([['white', 'সাদা'], ['green', 'সবুজ'], ['auto', 'ফোন অনুযায়ী']] as [Theme, string][]).map(([k, label]) => (
-          <button key={k} className={theme === k ? 'on' : ''} onClick={() => { haptic('tick'); setTheme(k); setT(k) }} aria-pressed={theme === k}>
-            <div className={'swatch ' + k}>৳</div>{label}
+      <div className="themeseg" role="radiogroup" aria-label="থিম" style={{ ['--i' as string]: THEMES.findIndex(t => t[0] === theme) }}>
+        <span className="thumb" aria-hidden />
+        {THEMES.map(([k, label, Icon]) => (
+          <button key={k} role="radio" aria-checked={theme === k} className={theme === k ? 'on' : ''} onClick={() => { if (theme === k) return; haptic('tick'); setTheme(k); setT(k) }}>
+            <Icon size={18} strokeWidth={2.2} /><span>{label}</span>
           </button>
         ))}
       </div>
+      <p className="themehint">{theme === 'auto' ? 'ফোনের লাইট বা ডার্ক মোড অনুযায়ী নিজে বদলাবে' : theme === 'green' ? 'গাঢ় সবুজ, রাতে চোখে আরাম' : 'হালকা ক্রিম, দিনের আলোয় পরিষ্কার'}</p>
 
       <div className="card list" style={{ marginTop: 8 }}>
         <button className="item" onClick={() => { const v = !hap; setHaptics(v); setHap(v); if (v) haptic('success') }} aria-pressed={hap}>
