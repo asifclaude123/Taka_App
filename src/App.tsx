@@ -199,7 +199,7 @@ export default function App() {
       <div className="app">
         {tab === 'home' && <Home month={monthOf(todayISO())} onEdit={onEdit} goBudget={() => { setBMonth(budgetMonth()); goTab('budget') }} toast={toast} bMonth={bMonth} onAccounts={openAccounts} onInvest={openInvest} onStats={openStats} onLoans={openLoans} onSearch={() => openSearch('all')} onBills={openBills} onPay={openPay} bills={bills} onSave={(dir: 'in' | 'out') => openSheet(dir === 'in' ? { type: 'transfer', to: 'savings' } : { type: 'transfer', from: 'savings' })} />}
         {tab === 'txns' && <Transactions month={month} setMonth={setMonth} onEdit={onEdit} onSearch={() => openSearch('txns')} />}
-        {tab === 'budget' && <Budget month={bMonth} setMonth={setBMonth} toast={toast} openItem={openItem} onSearch={() => openSearch('budget')} />}
+        {tab === 'budget' && <Budget month={bMonth} setMonth={setBMonth} toast={toast} openItem={openItem} onSearch={() => openSearch('budget')} onSetup={setSetup} />}
         {tab === 'more' && <More toast={toast} onStats={openStats} onLoans={openLoans} onSearch={() => openSearch('all')} onBills={openBills} />}
       </div>
       <div className="tabs"><nav>

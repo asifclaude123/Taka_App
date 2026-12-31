@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
-import { CalendarClock, Check, ChevronLeft, ChevronRight, Copy, FileDown, Plus, Trash2 } from 'lucide-react'
+import { CalendarClock, Check, ClipboardPaste, ChevronLeft, ChevronRight, Copy, FileDown, Plus, Trash2 } from 'lucide-react'
 import type { ItemSpec } from '../ItemSheet'
 import { BudgetAmountsButton } from '../backup'
+import { setupFromClipboard, type SetupSpec } from '../setup'
 import { SearchBar } from '../SearchSheet'
 import { db, ensurePlan, shiftMonth, todayISO, uid, monthOf, type BudgetGroup, type IncomeSource } from '../db'
 import { fmt, monthLabel, spentByLine, usePlanData } from '../lib'
@@ -18,7 +19,7 @@ function TextInput({ value, onCommit, className = 'ed', placeholder }: { value: 
     onKeyDown={e => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur() }} />
 }
 
-export default function Budget({ month, setMonth, toast, openItem, onSearch }: { month: string; setMonth: (m: string) => void; toast: (m: string, undo?: () => void) => void; openItem: (s: ItemSpec) => void; onSearch: () => void }) {
+export default function Budget({ month, setMonth, toast, openItem, onSearch, onSetup }: { month: string; setMonth: (m: string) => void; toast: (m: string, undo?: () => void) => void; openItem: (s: ItemSpec) => void; onSearch: () => void; onSetup: (s: SetupSpec) => void }) {
   const pd = usePlanData(month)
   const plan = pd?.plan
   const incomes = pd?.incomes ?? []
@@ -95,8 +96,9 @@ export default function Budget({ month, setMonth, toast, openItem, onSearch }: {
         {allocated === 0 && (
           <div className="card amtcard">
             <b>বাজেটের অঙ্কগুলো বসান</b>
-            <span>প্ল্যানের ফাইল (JSON) থেকে শুধু খাতগুলোর অঙ্ক বসবে। লেনদেন, ব্যালেন্স বা অন্য কিছু বদলাবে না।</span>
-            <BudgetAmountsButton className="primary press" toast={toast}><FileDown size={17} style={{ verticalAlign: -3, marginRight: 6 }} />ফাইল থেকে অঙ্ক আনুন</BudgetAmountsButton>
+            <span>Claude-এর পাঠানো সেটআপ লিংকটা চেপে ধরে কপি করুন, তারপর নিচের বাটনে চাপুন। শুধু খাত আর বিলের অঙ্ক বসবে, লেনদেন বা ব্যালেন্স বদলাবে না।</span>
+            <button className="primary press" onClick={async () => { const sp = await setupFromClipboard(); if (sp) onSetup(sp); else toast('কপি করা লিংকে সেটআপ পাওয়া যায়নি') }}><ClipboardPaste size={17} style={{ verticalAlign: -3, marginRight: 6 }} />কপি করা সেটআপ লিংক বসান</button>
+            <BudgetAmountsButton className="link press" toast={toast}><FileDown size={17} style={{ verticalAlign: -3, marginRight: 6 }} />ফাইল থেকে অঙ্ক আনুন</BudgetAmountsButton>
           </div>
         )}
         <div className="stat3">

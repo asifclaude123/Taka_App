@@ -12,8 +12,8 @@ import { haptic } from './haptics'
 export interface SetupLine { g: string; n: string; a?: number /* taka */; b?: { e?: 'm' | 'y'; d: number; m?: number; a?: number } }
 export interface SetupSpec { l?: SetupLine[]; i?: { n: string; a: number }[] }
 
-export function readSetupLink(): SetupSpec | null {
-  const m = location.hash.match(/^#setup=([A-Za-z0-9_-]+)/)
+export function readSetupLink(text: string = location.hash): SetupSpec | null {
+  const m = text.match(/#setup=([A-Za-z0-9_-]+)/)
   if (!m) return null
   try {
     const bin = atob(m[1].replace(/-/g, '+').replace(/_/g, '/'))
@@ -105,4 +105,12 @@ export function SetupSheet({ spec, onDone, toast }: { spec: SetupSpec; onDone: (
       </div>
     </>
   )
+}
+
+/** Read a copied setup link from the clipboard (or ask to paste it). */
+export async function setupFromClipboard(): Promise<SetupSpec | null> {
+  let text = ''
+  try { text = await navigator.clipboard.readText() } catch { /* no permission */ }
+  if (!readSetupLink(text)) text = window.prompt('কপি করা সেটআপ লিংকটা এখানে পেস্ট করুন') ?? ''
+  return readSetupLink(text)
 }
