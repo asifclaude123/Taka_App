@@ -18,6 +18,7 @@ import type { SearchScope } from './SearchSheet'
 import type { DueBill } from './ledger'
 import { billsToAnnounce, markAnnounced, useBillPushSync, useBills } from './bills'
 import { BillPopup } from './BillsSheet'
+import { SetupSheet, clearSetupLink, readSetupLink, type SetupSpec } from './setup'
 import { haptic } from './haptics'
 import { ghostClose, softly } from './motion'
 import { ask, ConfirmHost } from './confirm'
@@ -40,6 +41,7 @@ export default function App() {
   const bills = useBills()
   useBillPushSync(bills)
   const [billPop, setBillPop] = useState<DueBill[]>([])
+  const [setup, setSetup] = useState<SetupSpec | null>(() => readSetupLink())
   const [restarted, setRestarted] = useState(false)
 
   useEffect(() => {
@@ -84,6 +86,12 @@ export default function App() {
   }), [lines, groups, incomes, accounts, origins])
 
   useEffect(() => { window.scrollTo(0, 0) }, [tab])
+  // a setup link opened while the app is already running
+  useEffect(() => {
+    const onHash = () => { const s = readSetupLink(); if (s) setSetup(s) }
+    window.addEventListener('hashchange', onHash)
+    return () => window.removeEventListener('hashchange', onHash)
+  }, [])
 
   // Bills due tomorrow (or today): a square popup, at most once every 12 hours per bill.
   const billsKey = bills.map(b => b.key + b.due).join(',')
@@ -122,6 +130,7 @@ export default function App() {
   useEffect(() => {
     if (history.state?.taka !== 'guard') history.pushState({ taka: 'guard' }, '')
     const onPop = () => {
+      if (location.hash.startsWith('#setup=')) return // a setup link arrived, not a Back press
       // a sheet is closing (not just moving to another view inside it): animate it away
       const loanDepth = history.state?.taka === 'loan' ? Number(history.state.depth) || 0 : 0
       const invDepth = history.state?.taka === 'inv' ? Number(history.state.depth) || 0 : 0
@@ -205,9 +214,10 @@ export default function App() {
       {loanStack.length > 0 && <LoanSheet view={loanStack[loanStack.length - 1]} push={loanPush} back={() => history.back()} closeAll={loanCloseAll} toast={toast} onEditTxn={onEdit} />}
       {ovStack.map((o, i) => o.k === 'item'
         ? <ItemSheet key={i} spec={o.spec} onClose={() => history.back()} toast={toast} />
-        : <Overlays key={i} ov={o} push={ovPush} onClose={() => history.back()} toast={toast} onEdit={onEdit} bills={bills} onLoans={openLoans} onInvest={openInvest} goBudget={() => goTab('budget')} />)}
-      {newYear && <NewYearCard onClose={closeNewYear} />}
-      {!newYear && billPop.length > 0 && <BillPopup bills={billPop} onClose={() => { haptic('tap'); setBillPop([]) }} onPay={b => { setBillPop([]); openPay(b) }} />}
+        : <Overlays key={i} ov={o} push={ovPush} onClose={() => history.back()} toast={toast} onEdit={onEdit} bills={bills} onLoans={openLoans} onInvest={openInvest} />)}
+      {ready && setup && <SetupSheet spec={setup} onDone={() => { clearSetupLink(); setSetup(null) }} toast={toast} />}
+      {newYear && !setup && <NewYearCard onClose={closeNewYear} />}
+      {!newYear && !setup && billPop.length > 0 && <BillPopup bills={billPop} onClose={() => { haptic('tap'); setBillPop([]) }} onPay={b => { setBillPop([]); openPay(b) }} />}
       {sheet && <AddSheet editing={sheet.editing} initialType={sheet.type} initialFrom={sheet.from} initialTo={sheet.to} onClose={closeSheet} onSaved={toast} />}
       {exitAsk && (
         <div className="exitpop" onClick={stay}>

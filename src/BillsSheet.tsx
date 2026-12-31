@@ -1,9 +1,9 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
-import { CalendarClock, Check, X } from 'lucide-react'
-import { db, todayISO } from './db'
+import { CalendarClock, Check, Plus, X } from 'lucide-react'
+import { db, ensurePlan, todayISO } from './db'
 import { groupOf, type DueBill } from './ledger'
-import { fmt } from './lib'
+import { budgetMonth, fmt } from './lib'
 import { AccIcon } from './AccIcon'
 import { haptic } from './haptics'
 import { useDragClose } from './useDragClose'
@@ -13,8 +13,17 @@ export const dueLabel = (b: DueBill) => b.daysLeft < 0 ? `${-b.daysLeft} দি�
 const dateLabel = (d: string) => new Date(d + 'T00:00:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })
 
 /** All bills, soonest first, each with a pay button. */
-export function BillsSheet({ bills, onClose, onPay, onAdd }: { bills: DueBill[]; onClose: () => void; onPay: (b: DueBill) => void; onAdd: () => void }) {
+export function BillsSheet({ bills, onClose, onPay, onAdd }: { bills: DueBill[]; onClose: () => void; onPay: (b: DueBill) => void; onAdd: (planId: string, groupId: string) => void }) {
   const drag = useDragClose(onClose)
+  const bm = budgetMonth()
+  useEffect(() => { void ensurePlan(bm) }, [bm])
+  const target = useLiveQuery(async () => {
+    const plan = await db.plans.where('month').equals(bm).first()
+    if (!plan) return null
+    const groups = await db.groups.where('planId').equals(plan.id).sortBy('order')
+    const g = groups.find(x => /self|নিজ/i.test(x.name)) ?? groups[0]
+    return g ? { planId: plan.id, groupId: g.id } : null
+  }, [bm])
   const soon = bills.filter(b => b.daysLeft <= 7).reduce((s, b) => s + b.amount, 0)
   const month = bills.filter(b => b.daysLeft <= 30).reduce((s, b) => s + b.amount, 0)
   return (
@@ -43,7 +52,8 @@ export function BillsSheet({ bills, onClose, onPay, onAdd }: { bills: DueBill[];
             ))}
             {!bills.length && <div className="empty">এখনো কোনো বিল নেই। বাজেটের যেকোনো আইটেমে ট্যাপ করে "এটা একটা বিল" চালু করুন।</div>}
           </div>
-          <button className="card addrow" style={{ marginTop: 12, justifyContent: 'center' }} onClick={onAdd}>বাজেটে গিয়ে বিল যোগ করুন</button>
+          <button className="primary press" style={{ marginTop: 12 }} disabled={!target} onClick={() => { if (target) { haptic('tap'); onAdd(target.planId, target.groupId) } }}><Plus size={17} style={{ verticalAlign: -3, marginRight: 6 }} />নতুন বিল / সাবস্ক্রিপশন</button>
+          <p className="foot">নাম, টাকা, তারিখ দিন। বিলটা বাজেটের একটা খাত হিসেবেও থাকবে, তাই দেওয়া টাকা বাজেট থেকে কাটবে।</p>
         </div>
       </div>
     </>

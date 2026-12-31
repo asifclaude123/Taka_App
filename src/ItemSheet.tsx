@@ -9,7 +9,7 @@ import { fmt } from './lib'
 
 /** Add or edit one budget item (with its bill settings) or one income source, with a clear Save. */
 export type ItemSpec =
-  | { kind: 'line'; planId: string; groupId: string; line?: BudgetLine }
+  | { kind: 'line'; planId: string; groupId: string; line?: BudgetLine; asBill?: boolean }
   | { kind: 'income'; planId: string; income?: IncomeSource }
 
 const MONTHS = ['জানু', 'ফেব্রু', 'মার্চ', 'এপ্রিল', 'মে', 'জুন', 'জুলাই', 'আগস্ট', 'সেপ্টে', 'অক্টো', 'নভে', 'ডিসে']
@@ -25,7 +25,7 @@ export default function ItemSheet({ spec, onClose, toast }: { spec: ItemSpec; on
   const [amount, setAmount] = useState(toTaka(isLine ? spec.line?.amount : spec.income?.expected))
   const [groupId, setGroupId] = useState(isLine ? spec.line?.groupId ?? spec.groupId : '')
   const b0 = isLine ? spec.line?.bill : undefined
-  const [isBill, setIsBill] = useState(!!b0)
+  const [isBill, setIsBill] = useState(!!b0 || (spec.kind === 'line' && !!spec.asBill))
   const [every, setEvery] = useState<Bill['every']>(b0?.every ?? 'month')
   const [day, setDay] = useState(b0?.day ?? 5)
   const [month, setMonth] = useState(b0?.month ?? new Date().getMonth() + 1)
@@ -77,12 +77,12 @@ export default function ItemSheet({ spec, onClose, toast }: { spec: ItemSpec; on
         <div className="grab" />
         <div className="sheet-head">
           <span style={{ width: 40 }} />
-          <h3 style={{ flex: 1, textAlign: 'center' }}>{editing ? (isLine ? 'আইটেম এডিট' : 'আয়ের উৎস এডিট') : isLine ? 'নতুন বাজেট আইটেম' : 'নতুন আয়ের উৎস'}</h3>
+          <h3 style={{ flex: 1, textAlign: 'center' }}>{editing ? (isLine ? 'আইটেম এডিট' : 'আয়ের উৎস এডিট') : isLine ? (spec.kind === 'line' && spec.asBill ? 'নতুন বিল / সাবস্ক্রিপশন' : 'নতুন বাজেট আইটেম') : 'নতুন আয়ের উৎস'}</h3>
           <button className="iconbtn big press" onClick={onClose} aria-label="বন্ধ"><X size={22} /></button>
         </div>
         <div className="sheet-scroll form itemform">
           <label className="flabel">নাম</label>
-          <input className="finput" autoFocus={!editing} value={name} onChange={e => setName(e.target.value)} placeholder={isLine ? 'যেমন: Google Drive, বাজার' : 'যেমন: Ads Marketers'} />
+          <input className="finput" autoFocus={!editing} value={name} onChange={e => setName(e.target.value)} placeholder={isLine ? (spec.kind === 'line' && spec.asBill ? 'যেমন: Netflix, Canva' : 'যেমন: Google Drive, বাজার') : 'যেমন: Ads Marketers'} />
 
           <label className="flabel">{isLine ? 'মাসিক বাজেট' : 'এ মাসে আশা করছি'}</label>
           <div className="moneyfield"><span>৳</span><input inputMode="decimal" value={amount} placeholder="0" onChange={e => setAmount(e.target.value.replace(/[^0-9.]/g, ''))} /></div>

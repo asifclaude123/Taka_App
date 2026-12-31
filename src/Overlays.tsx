@@ -15,12 +15,12 @@ export type Ov =
 
 interface Props {
   ov: Ov; push: (o: Ov) => void; onClose: () => void; toast: (m: string, undo?: () => void) => void; onEdit: (t: Txn) => void
-  bills: DueBill[]; onLoans: () => void; onInvest: () => void; goBudget: () => void
+  bills: DueBill[]; onLoans: () => void; onInvest: () => void
 }
 
-export function Overlays({ ov, push, onClose, toast, onEdit, bills, onLoans, onInvest, goBudget }: Props) {
+export function Overlays({ ov, push, onClose, toast, onEdit, bills, onLoans, onInvest }: Props) {
   switch (ov.k) {
-    case 'bills': return <BillsSheet bills={bills} onClose={onClose} onPay={b => push({ k: 'pay', bill: b })} onAdd={() => { onClose(); setTimeout(goBudget, 320) }} />
+    case 'bills': return <BillsSheet bills={bills} onClose={onClose} onPay={b => push({ k: 'pay', bill: b })} onAdd={(planId, groupId) => push({ k: 'item', spec: { kind: 'line', planId, groupId, asBill: true } })} />
     case 'pay': return <PaySheet bill={ov.bill} onClose={onClose} toast={toast} />
     case 'search': return <SearchSheet scope={ov.scope} onClose={onClose} onEdit={onEdit} openItem={spec => push({ k: 'item', spec })} bills={bills} onLoans={onLoans} onInvest={onInvest} />
     case 'reports': return <ReportsSheet onClose={onClose} onEdit={onEdit} />
