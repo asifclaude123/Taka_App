@@ -12,6 +12,7 @@ import AccountsSheet from './AccountsSheet'
 import InvestSheet, { type InvView } from './InvestSheet'
 import LoanSheet, { type LoanView } from './LoanSheet'
 import StatsSheet from './StatsSheet'
+import NewYearCard, { useNewYear } from './NewYear'
 import { haptic } from './haptics'
 import { ghostClose, softly } from './motion'
 import { ask, ConfirmHost } from './confirm'
@@ -92,6 +93,7 @@ export default function App() {
   const loanRef = useRef(loanStack); loanRef.current = loanStack
   const [showStats, setShowStats] = useState(false)
   const statsRef = useRef(showStats); statsRef.current = showStats
+  const [newYear, closeNewYear] = useNewYear()
   const [exitAsk, setExitAsk] = useState(false)
   const tabRef = useRef(tab); tabRef.current = tab
   const sheetRef = useRef(sheet); sheetRef.current = sheet
@@ -177,6 +179,7 @@ export default function App() {
       {invStack.length > 0 && <InvestSheet view={invStack[invStack.length - 1]} push={invPush} back={invBack} closeAll={invCloseAll} toast={toast} onEditTxn={onEdit} />}
       {showStats && <StatsSheet onClose={() => history.back()} onEdit={onEdit} />}
       {loanStack.length > 0 && <LoanSheet view={loanStack[loanStack.length - 1]} push={loanPush} back={() => history.back()} closeAll={loanCloseAll} toast={toast} onEditTxn={onEdit} />}
+      {newYear && <NewYearCard onClose={closeNewYear} />}
       {sheet && <AddSheet editing={sheet.editing} initialType={sheet.type} initialFrom={sheet.from} initialTo={sheet.to} onClose={closeSheet} onSaved={toast} />}
       {exitAsk && (
         <div className="exitpop" onClick={stay}>
