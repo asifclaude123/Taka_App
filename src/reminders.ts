@@ -58,3 +58,16 @@ export async function refreshReminders() {
   if (!pushWanted() || !pushSupported() || Notification.permission !== 'granted') return
   try { const sub = await subscription(true); if (sub) await post('/v1/push/subscribe', { subscription: sub.toJSON() }) } catch { /* try next time */ }
 }
+
+/** Send this phone's upcoming bills to the server, so it can remind the day before even when the app is closed. */
+export async function sendBillsToServer(bills: { name: string; amount: number; due: string }[]) {
+  if (!pushWanted() || !pushSupported() || Notification.permission !== 'granted') return
+  const sig = JSON.stringify(bills)
+  if (sessionStorage.getItem('taka-bills-sent') === sig) return // nothing changed this session
+  try {
+    const sub = await subscription(false)
+    if (!sub) return
+    const r = await post('/v1/push/bills', { endpoint: sub.endpoint, bills })
+    if (r.ok) sessionStorage.setItem('taka-bills-sent', sig)
+  } catch { /* offline: next time */ }
+}

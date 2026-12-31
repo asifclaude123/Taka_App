@@ -243,3 +243,55 @@ export function spendByCategory(txns: Txn[], lineName: (id?: string) => string |
 // ---------- CSV ----------
 const csvCell = (v: string | number | undefined) => { const s = v === undefined ? '' : String(v); return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s }
 export function toCSV(rows: (string | number | undefined)[][]) { return rows.map(r => r.map(csvCell).join(',')).join('\r\n') }
+
+// ---------- bills ----------
+/** Budget items are copied every month with a "YYYY-MM:" prefix; the bill is the same across months. */
+export const billKey = (lineId: string) => lineId.replace(/^(\d{4}-\d{2}:)+/, '')
+const ymd = (y: number, m: number, d: number) => `${y}-${String(m).padStart(2, '0')}-${String(Math.min(d, daysInMonth(`${y}-${String(m).padStart(2, '0')}`))).padStart(2, '0')}`
+export const daysBetweenISO = (a: string, b: string) => Math.round((Date.parse(b + 'T00:00:00Z') - Date.parse(a + 'T00:00:00Z')) / 86400000)
+
+export interface DueBill { key: string; lineId: string; name: string; amount: number; due: string; daysLeft: number; every: 'month' | 'year' }
+
+/**
+ * The next unpaid due date of every bill. A monthly bill counts as paid for a month when an
+ * expense marked as paying it for that month exists (billFor; a yearly bill: for that year), so
+ * paying a few days early still counts for the right month.
+ * Bills not paid in an earlier month still show (overdue) so they are not forgotten.
+ */
+export function dueBills(lines: BudgetLine[], plans: { id: string; month: string }[], txns: Txn[], today: string): DueBill[] {
+  const monthOfPlan = new Map(plans.map(p => [p.id, p.month]))
+  // the newest version of each bill (its latest month), as long as it is still a bill there
+  const latest = new Map<string, { l: BudgetLine; month: string }>()
+  const first = new Map<string, string>() // first month the item was a bill: nothing is due before it
+  for (const l of lines) {
+    const m = monthOfPlan.get(l.planId); if (!m) continue
+    const k = billKey(l.id); const cur = latest.get(k)
+    if (!cur || m > cur.month) latest.set(k, { l, month: m })
+    if (l.bill && (!first.has(k) || m < first.get(k)!)) first.set(k, m)
+  }
+  const paid = new Set<string>() // key|YYYY-MM and key|YYYY
+  for (const t of txns) if (t.type === 'expense' && t.billFor && t.budgetLineId) {
+    const k = billKey(t.budgetLineId); paid.add(k + '|' + t.billFor); paid.add(k + '|' + t.billFor.slice(0, 4))
+  }
+  const [ty, tm] = today.split('-').map(Number)
+  const out: DueBill[] = []
+  for (const [k, { l }] of latest) {
+    const b = l.bill
+    if (!b || b.amount <= 0 || b.day < 1) continue
+    let due: string | null = null
+    if (b.every === 'month') {
+      // earliest month (from last month on) that is not paid yet
+      for (let i = -1; i <= 12 && !due; i++) {
+        const d = new Date(Date.UTC(ty, tm - 1 + i, 1)); const y = d.getUTCFullYear(), m = d.getUTCMonth() + 1
+        const month = `${y}-${String(m).padStart(2, '0')}`
+        if (month < (first.get(k) ?? '')) continue // not a bill yet then
+        if (!paid.has(k + '|' + month)) due = ymd(y, m, b.day)
+      }
+    } else {
+      const bm = b.month ?? 1
+      for (let y = ty; y <= ty + 1 && !due; y++) if (!paid.has(k + '|' + y) && ymd(y, bm, b.day).slice(0, 7) >= (first.get(k) ?? '')) due = ymd(y, bm, b.day)
+    }
+    if (due) out.push({ key: k, lineId: l.id, name: l.name, amount: b.amount, due, daysLeft: daysBetweenISO(today, due), every: b.every })
+  }
+  return out.sort((a, b) => a.due.localeCompare(b.due) || a.name.localeCompare(b.name))
+}

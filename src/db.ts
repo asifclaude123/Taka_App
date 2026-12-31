@@ -23,7 +23,9 @@ export interface Origin { id: string; name: string; order: number }
 export interface MonthPlan { id: string; month: string; createdAt: number }
 export interface IncomeSource { id: string; planId: string; name: string; expected: number; order: number }
 export interface BudgetGroup { id: string; planId: string; name: string; order: number }
-export interface BudgetLine { id: string; planId: string; groupId: string; name: string; amount: number; order: number }
+/** A budget item that is also a bill to pay on a set day (Google Drive, WiFi …). Copied to every new month with the item. */
+export interface Bill { every: 'month' | 'year'; day: number; month?: number /* 1-12, yearly bills only */; amount: number /* paisa */ }
+export interface BudgetLine { id: string; planId: string; groupId: string; name: string; amount: number; order: number; bill?: Bill }
 export interface Txn {
   id: string
   type: TxnType
@@ -31,6 +33,7 @@ export interface Txn {
   accountId: string
   toAccountId?: string
   budgetLineId?: string
+  billFor?: string // this expense paid a bill due in this month (YYYY-MM)
   incomeSourceId?: string
   originId?: string
   date: string // YYYY-MM-DD

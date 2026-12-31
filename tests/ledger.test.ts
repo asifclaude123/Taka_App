@@ -142,3 +142,51 @@ describe('v2.4 helpers', () => {
   })
   it('csv quotes commas, quotes and newlines', () => expect(toCSV([['a,b', 'x"y', 'n\nl', 5]])).toBe('"a,b","x""y","n\nl",5'))
 })
+
+import { billKey, dueBills } from '../src/ledger'
+describe('bills', () => {
+  const plans = [{ id: 'p1', month: '2027-01' }, { id: 'p2', month: '2027-02' }]
+  const L = (id: string, planId: string, bill?: object) => ({ id, planId, groupId: 'g', name: 'Claude', amount: 0, order: 0, bill }) as never
+  const pay = (lineId: string, date: string) => ({ id: date, type: 'expense', amount: 1, accountId: 'a', budgetLineId: lineId, billFor: date.slice(0, 7), date, createdAt: 0, updatedAt: 0 }) as never
+  const mb = { every: 'month', day: 5, amount: 220000 }
+  it('key strips month prefixes', () => expect(billKey('2027-03:2027-02:r1-x')).toBe('r1-x'))
+  it('monthly: next due this month, then next month after paying', () => {
+    const ls = [L('r1-c', 'p1', mb)]
+    expect(dueBills(ls, plans, [], '2027-01-03')[0]).toMatchObject({ due: '2027-01-05', daysLeft: 2, amount: 220000 })
+    expect(dueBills(ls, plans, [pay('r1-c', '2027-01-04')], '2027-01-03')[0].due).toBe('2027-02-05')
+  })
+  it('monthly: unpaid after the day is overdue; paying with the next month copy counts', () => {
+    const ls = [L('r1-c', 'p1', mb), L('2027-02:r1-c', 'p2', mb)]
+    expect(dueBills(ls, plans, [], '2027-01-09')[0].daysLeft).toBe(-4)
+    expect(dueBills(ls, plans, [pay('r1-c', '2027-01-09')], '2027-02-01')[0].due).toBe('2027-02-05')
+    expect(dueBills(ls, plans, [pay('r1-c', '2027-01-09'), pay('2027-02:r1-c', '2027-02-02')], '2027-02-03')[0].due).toBe('2027-03-05')
+  })
+  it('day 31 clamps to month end', () => expect(dueBills([L('r', 'p2', { ...mb, day: 31 })], plans, [], '2027-02-01')[0].due).toBe('2027-02-28'))
+  it('yearly bill', () => {
+    const ls = [L('d', 'p1', { every: 'year', day: 10, month: 3, amount: 300000 })]
+    expect(dueBills(ls, plans, [], '2027-01-03')[0].due).toBe('2027-03-10')
+    expect(dueBills(ls, plans, [pay('d', '2027-03-01')], '2027-03-05')[0].due).toBe('2028-03-10')
+  })
+  it('an item that stopped being a bill in its latest month is not shown', () => {
+    expect(dueBills([L('r1-c', 'p1', mb), L('2027-02:r1-c', 'p2')], plans, [], '2027-02-01')).toEqual([])
+  })
+})
+
+describe('bills paid early', () => {
+  it('paying February on 30 January counts for February', () => {
+    const plans = [{ id: 'p1', month: '2027-01' }]
+    const l = { id: 'r1-c', planId: 'p1', groupId: 'g', name: 'Claude', amount: 0, order: 0, bill: { every: 'month', day: 5, amount: 100 } } as never
+    const jan = { id: 'a', type: 'expense', amount: 100, accountId: 'x', budgetLineId: 'r1-c', billFor: '2027-01', date: '2027-01-04', createdAt: 0, updatedAt: 0 } as never
+    const febEarly = { ...(jan as object), id: 'b', billFor: '2027-02', date: '2027-01-30' } as never
+    expect(dueBills([l], plans, [jan], '2027-01-29')[0].due).toBe('2027-02-05')
+    expect(dueBills([l], plans, [jan, febEarly], '2027-01-30')[0].due).toBe('2027-03-05')
+  })
+})
+
+describe('bills before the budget starts', () => {
+  it('a bill set up in the January plan is first due in January, even viewed in December', () => {
+    const plans = [{ id: 'p1', month: '2027-01' }]
+    const l = { id: 'r1-w', planId: 'p1', groupId: 'g', name: 'WiFi', amount: 0, order: 0, bill: { every: 'month', day: 1, amount: 100000 } } as never
+    expect(dueBills([l], plans, [], '2026-12-31')[0]).toMatchObject({ due: '2027-01-01', daysLeft: 1 })
+  })
+})

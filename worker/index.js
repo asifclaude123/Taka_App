@@ -47,6 +47,19 @@ export default {
         await env.DB.prepare('DELETE FROM push_subs WHERE endpoint = ?').bind(body.endpoint).run()
         return json({ ok: true })
       }
+      // Upcoming bills for this phone (name, amount, due date), so a reminder can be sent the day before.
+      if (url.pathname === '/v1/push/bills' && req.method === 'POST') {
+        const body = await req.json().catch(() => null)
+        const bills = body && Array.isArray(body.bills) ? body.bills : null
+        if (!body || typeof body.endpoint !== 'string' || !bills || bills.length > 200) return json({ error: 'bad request' }, 400)
+        const clean = bills.filter(b => b && typeof b.name === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(b.due) && Number.isFinite(b.amount))
+          .map(b => ({ name: b.name.slice(0, 60), amount: Math.round(b.amount), due: b.due }))
+        const known = await env.DB.prepare('SELECT endpoint FROM push_subs WHERE endpoint = ?').bind(body.endpoint).first()
+        if (!known) return json({ error: 'not subscribed' }, 404)
+        await env.DB.prepare('INSERT INTO bill_alerts (endpoint, data, updated_at) VALUES (?, ?, ?) ON CONFLICT(endpoint) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at')
+          .bind(body.endpoint, JSON.stringify(clean), Date.now()).run()
+        return json({ ok: true, count: clean.length })
+      }
       if (url.pathname === '/v1/push/test' && req.method === 'POST') {
         const body = await req.json().catch(() => null)
         const row = body && typeof body.endpoint === 'string' && await env.DB.prepare('SELECT endpoint, p256dh, auth FROM push_subs WHERE endpoint = ?').bind(body.endpoint).first()
@@ -112,6 +125,7 @@ export default {
   // Cron: 9am, 12pm, 3pm, 6pm, 9pm, 11pm Bangladesh time (UTC+6) — see wrangler.toml.
   async scheduled(event, env, ctx) {
     ctx.waitUntil(sendReminders(env, new Date(event.scheduledTime)))
+    ctx.waitUntil(sendBillAlerts(env, new Date(event.scheduledTime)))
   },
 }
 
@@ -173,6 +187,33 @@ export async function sendReminders(env, when) {
   let sent = 0
   for (const row of results ?? []) {
     try { if ((await sendOne(env, row, msg)) < 300) sent++ } catch { /* one bad subscription must not stop the rest */ }
+  }
+  return { sent }
+}
+
+// ---------- bill reminders: the day before, at 9 am and 9 pm Bangladesh time ----------
+const bdDate = (d, plusDays = 0) => new Date(d.getTime() + 6 * 3600e3 + plusDays * 86400e3).toISOString().slice(0, 10)
+const taka = p => '৳' + Math.round(p / 100).toLocaleString('en-IN')
+
+export function billMessage(bills, now) {
+  const bdHour = (now.getUTCHours() + 6) % 24
+  if (bdHour !== 9 && bdHour !== 21) return null
+  const tomorrow = bdDate(now, 1)
+  const due = bills.filter(b => b.due === tomorrow)
+  if (!due.length) return null
+  const total = due.reduce((s, b) => s + b.amount, 0)
+  const names = due.map(b => `${b.name} ${taka(b.amount)}`).join(', ')
+  return { title: due.length === 1 ? `আগামীকাল বিলের শেষ দিন: ${due[0].name}` : `আগামীকাল ${due.length}টা বিলের শেষ দিন`, body: due.length === 1 ? `${taka(total)} দিতে হবে।` : `${names} · মোট ${taka(total)}`, tag: 'taka-bill' }
+}
+
+export async function sendBillAlerts(env, when) {
+  const { results } = await env.DB.prepare('SELECT b.data, s.endpoint, s.p256dh, s.auth FROM bill_alerts b JOIN push_subs s ON s.endpoint = b.endpoint').all()
+  let sent = 0
+  for (const row of results ?? []) {
+    try {
+      const msg = billMessage(JSON.parse(row.data), when)
+      if (msg && (await sendOne(env, row, msg)) < 300) sent++
+    } catch { /* keep going */ }
   }
   return { sent }
 }

@@ -2,10 +2,12 @@ import { useLiveQuery } from 'dexie-react-hooks'
 import { useEffect, useRef, useState } from 'react'
 import { BarChart3, Bell, ChevronRight, HandCoins, Cloud, CloudOff, Eye, EyeOff, FileUp, Plus, TrendingUp, Undo2, Wallet } from 'lucide-react'
 import { db, type Txn } from '../db'
-import { fmt, monthLabel, spentByLine, usePlanData } from '../lib'
+import { fmt, monthLabel, usePlanData } from '../lib'
 import { balanceOf, groupOf, nextProfitDate } from '../ledger'
-import TxnRow from '../TxnRow'
-import { PaceBar, paceText } from '../PaceBar'
+import Dashboard from '../Dashboard'
+import { BillRibbon } from '../BillsSheet'
+import { SearchBar } from '../SearchSheet'
+import type { DueBill } from '../ledger'
 
 /** Counts up from 0 when a hidden amount is revealed, then follows the value. */
 function CountUp({ v }: { v: number }) {
@@ -35,9 +37,13 @@ interface Props {
   onInvest: () => void
   onStats: () => void
   onLoans: () => void
+  onSearch: () => void
+  onBills: () => void
+  onPay: (b: DueBill) => void
+  bills: DueBill[]
 }
 
-export default function Home({ month, bMonth, onEdit, goBudget, toast, onAccounts, onSave, onInvest, onStats, onLoans }: Props) {
+export default function Home({ month, bMonth, goBudget, toast, onAccounts, onSave, onInvest, onStats, onLoans, onSearch, onBills, onPay, bills }: Props) {
   const [shown, setShown] = useState(false)
   const toggle = (e: React.MouseEvent) => { e.stopPropagation(); haptic('tap'); setShown(v => !v) }
   const mask = (p: number) => shown ? fmt(p) : '৳ ••••••'
@@ -50,7 +56,6 @@ export default function Home({ month, bMonth, onEdit, goBudget, toast, onAccount
   const groupCount = useLiveQuery(() => db.groups.count(), [])
   const accounts = useLiveQuery(() => db.accounts.orderBy('order').toArray(), []) ?? []
   const all = useLiveQuery(() => db.txns.toArray(), []) ?? []
-  const recent = useLiveQuery(() => db.txns.orderBy('date').reverse().limit(8).toArray(), []) ?? []
   const pd = usePlanData(month)   // this month's money in and out
   const bpd = usePlanData(bMonth) // the budget being followed (January 2027 until it starts)
   const sync = useSyncState()
@@ -75,7 +80,6 @@ export default function Home({ month, bMonth, onEdit, goBudget, toast, onAccount
   const profitAll = all.filter(t => t.type === 'profit' && inv.has(t.accountId)).reduce((s, t) => s + t.amount, 0)
   const profitMonth = mt.filter(t => t.type === 'profit' && inv.has(t.accountId)).reduce((s, t) => s + t.amount, 0)
   const nextProfit = invAccs.map(a => a.inv && nextProfitDate(a.inv, today)).filter(Boolean).sort()[0] as string | undefined
-  const sbl = spentByLine(bpd?.monthTxns ?? [])
   const loans = inGroup('loan').filter(a => !a.archived).map(a => bal(a.id, a.opening))
   const owedToMe = loans.reduce((s, b) => s + Math.max(0, b), 0)
   const iOwe = loans.reduce((s, b) => s + Math.max(0, -b), 0)
@@ -87,6 +91,8 @@ export default function Home({ month, bMonth, onEdit, goBudget, toast, onAccount
     <div className="screen">
       <div className="top"><h1 className="title">Taka</h1><div style={{ textAlign: 'right' }}><div className="muted" style={{ fontSize: 13, fontWeight: 600 }}>{monthLabel(month)}</div>
         {sync.status !== 'off' && <div className="muted" style={{ fontSize: 11.5, display: 'flex', gap: 4, alignItems: 'center', justifyContent: 'flex-end' }}>{sync.status === 'offline' || sync.status === 'error' ? <CloudOff size={12} /> : <Cloud size={12} />}{statusText(sync.status, sync.lastSync)}</div>}</div></div>
+
+      <SearchBar onOpen={onSearch} />
 
       {txnCount === 0 && groupCount === 0 && (
         <div className="card" style={{ padding: 18, marginBottom: 12 }}>
@@ -164,7 +170,7 @@ export default function Home({ month, bMonth, onEdit, goBudget, toast, onAccount
       <div className="tiles">
         <button className="tile press" onClick={() => { haptic('tap'); onStats() }}>
           <span className="ti"><BarChart3 size={18} /></span>
-          <b>হিসাব</b>
+          <b>রিপোর্ট</b>
           <span className="ts">আজ খরচ {mask(todaySpent)}</span>
         </button>
         <button className="tile press" onClick={() => { haptic('tap'); onLoans() }}>
@@ -174,32 +180,10 @@ export default function Home({ month, bMonth, onEdit, goBudget, toast, onAccount
         </button>
       </div>
 
-      <div className="eyebrow"><span>বাজেট{bMonth !== month ? ` · ${monthLabel(bMonth)} থেকে` : ''}</span><button onClick={goBudget}>সব দেখুন</button></div>
-      <div className="card list">
-        {(bpd?.groups ?? []).map(g => {
-          const ls = (bpd?.lines ?? []).filter(l => l.groupId === g.id)
-          const alloc = ls.reduce((s, l) => s + l.amount, 0)
-          const used = ls.reduce((s, l) => s + (sbl.get(l.id) ?? 0), 0)
-          const left = alloc - used
-          return (
-            <button key={g.id} className="item press" onClick={goBudget} style={{ display: 'block' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 8 }}>
-                <span className="t1">{g.name}</span>
-                <span className={'amt ' + (left < 0 ? 'neg' : '')}>{left < 0 ? `${fmt(-left)} বেশি` : `${fmt(left)} বাকি`}</span>
-              </div>
-              <PaceBar alloc={alloc} used={used} month={bMonth} />
-              <div className="t2" style={{ marginTop: 6, display: 'flex', justifyContent: 'space-between', gap: 8 }}><span>{fmt(used)} / {fmt(alloc)}</span><span>{paceText(alloc, used, bMonth)}</span></div>
-            </button>
-          )
-        })}
-        {!(bpd?.groups ?? []).length && <div className="empty">এই মাসের বাজেট এখনো নেই।</div>}
-      </div>
+      <BillRibbon bills={bills} onPay={onPay} onAll={onBills} hidden={!shown} />
 
-      <div className="eyebrow"><span>সাম্প্রতিক লেনদেন</span></div>
-      <div className="card list">
-        {recent.map(t => <TxnRow key={t.id} t={t} onClick={() => onEdit(t)} showDate hideAmount={!shown} />)}
-        {!recent.length && <div className="empty">এখনো কোনো লেনদেন নেই। নিচের + চেপে প্রথম খরচটা লিখুন।</div>}
-      </div>
+      <div className="eyebrow"><span>আজকের ছবি</span><button onClick={onStats}>রিপোর্ট</button></div>
+      <Dashboard all={all} today={today} budgetLines={bpd?.lines ?? []} budgetMonth={bMonth} mask={mask} onReports={onStats} onBudget={goBudget} />
     </div>
   )
 }

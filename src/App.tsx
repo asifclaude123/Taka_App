@@ -11,8 +11,13 @@ import AddSheet from './AddSheet'
 import AccountsSheet from './AccountsSheet'
 import InvestSheet, { type InvView } from './InvestSheet'
 import LoanSheet, { type LoanView } from './LoanSheet'
-import StatsSheet from './StatsSheet'
 import NewYearCard, { useNewYear } from './NewYear'
+import ItemSheet, { type ItemSpec } from './ItemSheet'
+import { Overlays, type Ov } from './Overlays'
+import type { SearchScope } from './SearchSheet'
+import type { DueBill } from './ledger'
+import { billsToAnnounce, markAnnounced, useBillPushSync, useBills } from './bills'
+import { BillPopup } from './BillsSheet'
 import { haptic } from './haptics'
 import { ghostClose, softly } from './motion'
 import { ask, ConfirmHost } from './confirm'
@@ -32,6 +37,9 @@ export default function App() {
   const [toastMsg, setToastMsg] = useState<{ msg: string; undo?: () => void } | null>(null)
   const timer = useRef<number | undefined>(undefined)
   const [ready, setReady] = useState(false)
+  const bills = useBills()
+  useBillPushSync(bills)
+  const [billPop, setBillPop] = useState<DueBill[]>([])
   const [restarted, setRestarted] = useState(false)
 
   useEffect(() => {
@@ -77,6 +85,17 @@ export default function App() {
 
   useEffect(() => { window.scrollTo(0, 0) }, [tab])
 
+  // Bills due tomorrow (or today): a square popup, at most once every 12 hours per bill.
+  const billsKey = bills.map(b => b.key + b.due).join(',')
+  useEffect(() => {
+    if (!ready) return
+    const check = () => { const due = billsToAnnounce(bills); if (due.length) { markAnnounced(due); setBillPop(due); haptic('warn') } }
+    const t = setTimeout(check, 900)
+    const onVis = () => { if (!document.hidden) check() }
+    document.addEventListener('visibilitychange', onVis)
+    return () => { clearTimeout(t); document.removeEventListener('visibilitychange', onVis) }
+  }, [ready, billsKey]) // eslint-disable-line react-hooks/exhaustive-deps
+
   // Tell the person once that the ledger was restarted, and offer to type in today's balances.
   useEffect(() => {
     if (!ready || !restarted) return
@@ -89,10 +108,10 @@ export default function App() {
   const [showAccounts, setShowAccounts] = useState<false | 'view' | 'set'>(false)
   const [invStack, setInvStack] = useState<InvView[]>([])
   const invRef = useRef(invStack); invRef.current = invStack
+  const [ovStack, setOvStack] = useState<Ov[]>([])
+  const ovRef = useRef(ovStack); ovRef.current = ovStack
   const [loanStack, setLoanStack] = useState<LoanView[]>([])
   const loanRef = useRef(loanStack); loanRef.current = loanStack
-  const [showStats, setShowStats] = useState(false)
-  const statsRef = useRef(showStats); statsRef.current = showStats
   const [newYear, closeNewYear] = useNewYear()
   const [exitAsk, setExitAsk] = useState(false)
   const tabRef = useRef(tab); tabRef.current = tab
@@ -106,12 +125,13 @@ export default function App() {
       // a sheet is closing (not just moving to another view inside it): animate it away
       const loanDepth = history.state?.taka === 'loan' ? Number(history.state.depth) || 0 : 0
       const invDepth = history.state?.taka === 'inv' ? Number(history.state.depth) || 0 : 0
-      if (sheetRef.current || (invRef.current.length && !invDepth) || (!invRef.current.length && loanRef.current.length && !loanDepth) || (!invRef.current.length && !loanRef.current.length && (statsRef.current || accRef.current))) ghostClose()
+      const ovDepth = history.state?.taka === 'ov' ? Number(history.state.depth) || 0 : 0
+      if (!sheetRef.current && ovRef.current.length > ovDepth) { ghostClose(); setOvStack(st => st.slice(0, ovDepth)); return }
+      if (sheetRef.current || (invRef.current.length && !invDepth) || (!invRef.current.length && loanRef.current.length && !loanDepth) || (!invRef.current.length && !loanRef.current.length && accRef.current)) ghostClose()
       if (sheetRef.current) setSheet(null)
       // history.go(-n) fires one popstate, so read the depth we landed on instead of popping one
       else if (invRef.current.length) { const d = history.state?.taka === 'inv' ? Number(history.state.depth) || 0 : 0; setInvStack(st => st.slice(0, d)) }
       else if (loanRef.current.length) { const d = history.state?.taka === 'loan' ? Number(history.state.depth) || 0 : 0; setLoanStack(st => st.slice(0, d)) }
-      else if (statsRef.current) setShowStats(false)
       else if (accRef.current) setShowAccounts(false)
       else if (tabRef.current !== 'home') softly(() => setTab('home'))
       else { haptic('warn'); guardRef.current = false; setExitAsk(true) } // left the guard entry: ask first
@@ -151,7 +171,12 @@ export default function App() {
   const loanPush = (v: LoanView) => { ensureGuard(); const depth = loanRef.current.length + 1; history.pushState({ taka: 'loan', depth }, ''); loanRef.current = [...loanRef.current, v]; setLoanStack(loanRef.current) }
   const loanCloseAll = () => { const n = loanRef.current.length; if (n) history.go(-n) }
   const openLoans = () => loanPush({ v: 'list' })
-  const openStats = () => { ensureGuard(); history.pushState({ taka: 'stats' }, ''); setShowStats(true) }
+  const ovPush = (o: Ov) => { ensureGuard(); const depth = ovRef.current.length + 1; history.pushState({ taka: 'ov', depth }, ''); ovRef.current = [...ovRef.current, o]; setOvStack(ovRef.current) }
+  const openItem = (spec: ItemSpec) => ovPush({ k: 'item', spec })
+  const openStats = () => ovPush({ k: 'reports' })
+  const openSearch = (scope: SearchScope = 'all') => ovPush({ k: 'search', scope })
+  const openBills = () => ovPush({ k: 'bills' })
+  const openPay = (bill: DueBill) => ovPush({ k: 'pay', bill })
 
   if (!ready) return <div className="app" />
 
@@ -163,10 +188,10 @@ export default function App() {
   return (
     <NamesCtx.Provider value={names}>
       <div className="app">
-        {tab === 'home' && <Home month={monthOf(todayISO())} onEdit={onEdit} goBudget={() => { setBMonth(budgetMonth()); goTab('budget') }} toast={toast} bMonth={bMonth} onAccounts={openAccounts} onInvest={openInvest} onStats={openStats} onLoans={openLoans} onSave={(dir: 'in' | 'out') => openSheet(dir === 'in' ? { type: 'transfer', to: 'savings' } : { type: 'transfer', from: 'savings' })} />}
-        {tab === 'txns' && <Transactions month={month} setMonth={setMonth} onEdit={onEdit} />}
-        {tab === 'budget' && <Budget month={bMonth} setMonth={setBMonth} toast={toast} />}
-        {tab === 'more' && <More toast={toast} onStats={openStats} onLoans={openLoans} />}
+        {tab === 'home' && <Home month={monthOf(todayISO())} onEdit={onEdit} goBudget={() => { setBMonth(budgetMonth()); goTab('budget') }} toast={toast} bMonth={bMonth} onAccounts={openAccounts} onInvest={openInvest} onStats={openStats} onLoans={openLoans} onSearch={() => openSearch('all')} onBills={openBills} onPay={openPay} bills={bills} onSave={(dir: 'in' | 'out') => openSheet(dir === 'in' ? { type: 'transfer', to: 'savings' } : { type: 'transfer', from: 'savings' })} />}
+        {tab === 'txns' && <Transactions month={month} setMonth={setMonth} onEdit={onEdit} onSearch={() => openSearch('txns')} />}
+        {tab === 'budget' && <Budget month={bMonth} setMonth={setBMonth} toast={toast} openItem={openItem} onSearch={() => openSearch('budget')} />}
+        {tab === 'more' && <More toast={toast} onStats={openStats} onLoans={openLoans} onSearch={() => openSearch('all')} onBills={openBills} />}
       </div>
       <div className="tabs"><nav>
         <TabBtn id="home" label="Home" icon={<HomeIc size={22} />} />
@@ -177,9 +202,12 @@ export default function App() {
       </nav></div>
       {showAccounts && <AccountsSheet mode={showAccounts} toast={toast} onClose={() => history.back()} onTransfer={(from?: string) => openSheet({ type: 'transfer', from })} onInvest={() => { setShowAccounts(false); history.replaceState({ taka: 'inv', depth: 1 }, ''); invRef.current = [{ v: 'list' }]; setInvStack(invRef.current) }} />}
       {invStack.length > 0 && <InvestSheet view={invStack[invStack.length - 1]} push={invPush} back={invBack} closeAll={invCloseAll} toast={toast} onEditTxn={onEdit} />}
-      {showStats && <StatsSheet onClose={() => history.back()} onEdit={onEdit} />}
       {loanStack.length > 0 && <LoanSheet view={loanStack[loanStack.length - 1]} push={loanPush} back={() => history.back()} closeAll={loanCloseAll} toast={toast} onEditTxn={onEdit} />}
+      {ovStack.map((o, i) => o.k === 'item'
+        ? <ItemSheet key={i} spec={o.spec} onClose={() => history.back()} toast={toast} />
+        : <Overlays key={i} ov={o} push={ovPush} onClose={() => history.back()} toast={toast} onEdit={onEdit} bills={bills} onLoans={openLoans} onInvest={openInvest} goBudget={() => goTab('budget')} />)}
       {newYear && <NewYearCard onClose={closeNewYear} />}
+      {!newYear && billPop.length > 0 && <BillPopup bills={billPop} onClose={() => { haptic('tap'); setBillPop([]) }} onPay={b => { setBillPop([]); openPay(b) }} />}
       {sheet && <AddSheet editing={sheet.editing} initialType={sheet.type} initialFrom={sheet.from} initialTo={sheet.to} onClose={closeSheet} onSaved={toast} />}
       {exitAsk && (
         <div className="exitpop" onClick={stay}>

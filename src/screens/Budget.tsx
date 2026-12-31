@@ -1,6 +1,9 @@
 import { useEffect, useState } from 'react'
-import { Check, ChevronLeft, ChevronRight, Copy, Plus, Trash2 } from 'lucide-react'
-import { db, ensurePlan, shiftMonth, todayISO, uid, monthOf, type BudgetGroup, type BudgetLine, type IncomeSource } from '../db'
+import { CalendarClock, Check, ChevronLeft, ChevronRight, Copy, FileDown, Plus, Trash2 } from 'lucide-react'
+import type { ItemSpec } from '../ItemSheet'
+import { BudgetAmountsButton } from '../backup'
+import { SearchBar } from '../SearchSheet'
+import { db, ensurePlan, shiftMonth, todayISO, uid, monthOf, type BudgetGroup, type IncomeSource } from '../db'
 import { fmt, monthLabel, spentByLine, usePlanData } from '../lib'
 import { haptic } from '../haptics'
 import { BUDGET_START } from '../ledger'
@@ -15,19 +18,7 @@ function TextInput({ value, onCommit, className = 'ed', placeholder }: { value: 
     onKeyDown={e => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur() }} />
 }
 
-function MoneyInput({ paisa, onCommit }: { paisa: number; onCommit: (p: number) => void }) {
-  const show = (p: number) => new Intl.NumberFormat('en-IN', { maximumFractionDigits: 2 }).format(p / 100)
-  const [v, setV] = useState(show(paisa))
-  const [focus, setFocus] = useState(false)
-  useEffect(() => { if (!focus) setV(show(paisa)) }, [paisa, focus])
-  return <input className="ed money" inputMode="decimal" value={focus ? v : '৳' + v}
-    onFocus={() => { setFocus(true); setV(String(paisa / 100)) }}
-    onChange={e => setV(e.target.value.replace(/[^0-9.]/g, ''))}
-    onBlur={() => { setFocus(false); const p = Math.round((parseFloat(v) || 0) * 100); if (p !== paisa) onCommit(p); setV(show(p)) }}
-    onKeyDown={e => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur() }} />
-}
-
-export default function Budget({ month, setMonth, toast }: { month: string; setMonth: (m: string) => void; toast: (m: string, undo?: () => void) => void }) {
+export default function Budget({ month, setMonth, toast, openItem, onSearch }: { month: string; setMonth: (m: string) => void; toast: (m: string, undo?: () => void) => void; openItem: (s: ItemSpec) => void; onSearch: () => void }) {
   const pd = usePlanData(month)
   const plan = pd?.plan
   const incomes = pd?.incomes ?? []
@@ -59,17 +50,15 @@ export default function Budget({ month, setMonth, toast }: { month: string; setM
     toast(`${src.name} ${fmt(due)} ${acc.name}-এ যোগ হলো`, () => db.txns.delete(id))
   }
 
-  const delLine = async (l: BudgetLine) => { if (!(await askDelete(`"${l.name}" আইটেমটা বাজেট থেকে বাদ যাবে।`))) return; await db.lines.delete(l.id); toast(`"${l.name}" বাদ দেওয়া হলো`, () => db.lines.put(l)) }
-  const delIncome = async (i: IncomeSource) => { if (!(await askDelete(`"${i.name}" আয়ের উৎসটা বাদ যাবে।`))) return; await db.incomes.delete(i.id); toast(`"${i.name}" বাদ দেওয়া হলো`, () => db.incomes.put(i)) }
   const delGroup = async (g: BudgetGroup) => {
     if (!(await askDelete(`"${g.name}" গ্রুপ আর এর সব আইটেম বাদ যাবে।`))) return
     const ls = lines.filter(l => l.groupId === g.id)
     await db.transaction('rw', db.groups, db.lines, async () => { await db.groups.delete(g.id); await db.lines.bulkDelete(ls.map(l => l.id)) })
     toast(`"${g.name}" গ্রুপ বাদ দেওয়া হলো`, async () => { await db.groups.put(g); await db.lines.bulkPut(ls) })
   }
-  const addLine = (g: BudgetGroup) => db.lines.add({ id: uid(), planId: plan!.id, groupId: g.id, name: 'নতুন আইটেম', amount: 0, order: lines.filter(l => l.groupId === g.id).length })
+  const addLine = (g: BudgetGroup) => { haptic('tap'); openItem({ kind: 'line', planId: plan!.id, groupId: g.id }) }
   const addGroup = () => db.groups.add({ id: uid(), planId: plan!.id, name: 'নতুন গ্রুপ', order: groups.length })
-  const addIncome = () => db.incomes.add({ id: uid(), planId: plan!.id, name: 'নতুন আয়', expected: 0, order: incomes.length })
+  const addIncome = () => { haptic('tap'); openItem({ kind: 'income', planId: plan!.id }) }
 
   const copyNext = async () => {
     const next = shiftMonth(month, 1)
@@ -83,6 +72,7 @@ export default function Budget({ month, setMonth, toast }: { month: string; setM
   return (
     <div className="screen">
       <div className="top"><h1 className="title">বাজেট</h1></div>
+      <SearchBar onOpen={onSearch} hint="খাত বা বিল খুঁজুন" />
       <div className="monthbar">
         <button className="iconbtn" onClick={() => setMonth(shiftMonth(month, -1))} aria-label="আগের মাস"><ChevronLeft size={20} /></button>
         <b>{monthLabel(month)}</b>
@@ -102,6 +92,13 @@ export default function Budget({ month, setMonth, toast }: { month: string; setM
       )}
 
       {plan && (<>
+        {allocated === 0 && (
+          <div className="card amtcard">
+            <b>বাজেটের অঙ্কগুলো বসান</b>
+            <span>প্ল্যানের ফাইল (JSON) থেকে শুধু খাতগুলোর অঙ্ক বসবে। লেনদেন, ব্যালেন্স বা অন্য কিছু বদলাবে না।</span>
+            <BudgetAmountsButton className="primary press" toast={toast}><FileDown size={17} style={{ verticalAlign: -3, marginRight: 6 }} />ফাইল থেকে অঙ্ক আনুন</BudgetAmountsButton>
+          </div>
+        )}
         <div className="stat3">
           <div><span>প্ল্যান আয়</span><b>{fmt(expected)}</b></div>
           <div><span>বরাদ্দ</span><b>{fmt(allocated)}</b></div>
@@ -120,12 +117,14 @@ export default function Budget({ month, setMonth, toast }: { month: string; setM
             const done = got >= i.expected && i.expected > 0
             return (
               <div key={i.id}>
-                <div className="lrow" style={{ gridTemplateColumns: '24px 1fr auto 28px' }}>
+                <div className="irow">
                   <button className={'check' + (done ? ' on' : '')} onClick={() => markReceived(i)} aria-label="পেয়েছি">{done && <Check size={15} />}</button>
-                  <TextInput value={i.name} onCommit={name => db.incomes.update(i.id, { name })} />
-                  <MoneyInput paisa={i.expected} onCommit={expected => db.incomes.update(i.id, { expected })} />
-                  <button className="iconbtn" onClick={() => delIncome(i)} aria-label="বাদ দিন"><Trash2 size={15} /></button>
-                  {got > 0 && !done && <div className="meta" style={{ gridColumn: '2 / 4' }}>পেয়েছি {fmt(got)}, বাকি {fmt(i.expected - got)}</div>}
+                  <button className="itap press" onClick={() => { haptic('tap'); openItem({ kind: 'income', planId: plan!.id, income: i }) }}>
+                    <span className="nm">{i.name}</span>
+                    <span className="num">{fmt(i.expected)}</span>
+                    <ChevronRight size={16} className="muted" />
+                  </button>
+                  {got > 0 && !done && <div className="meta">পেয়েছি {fmt(got)}, বাকি {fmt(i.expected - got)}</div>}
                 </div>
               </div>
             )
@@ -155,12 +154,12 @@ export default function Budget({ month, setMonth, toast }: { month: string; setM
                   const u = sbl.get(l.id) ?? 0
                   const lf = l.amount - u
                   return (
-                    <div key={l.id} className="lrow">
-                      <TextInput value={l.name} onCommit={name => db.lines.update(l.id, { name })} />
-                      <MoneyInput paisa={l.amount} onCommit={amount => db.lines.update(l.id, { amount })} />
-                      <button className="iconbtn" onClick={() => delLine(l)} aria-label="বাদ দিন"><Trash2 size={15} /></button>
-                      {u > 0 && <div className="meta">খরচ {fmt(u)} · <span style={{ color: lf < 0 ? 'var(--expense)' : 'var(--green)', fontWeight: 600 }}>{lf < 0 ? `${fmt(-lf)} বেশি` : `${fmt(lf)} বাকি`}</span></div>}
-                    </div>
+                    <button key={l.id} className="ltap press" onClick={() => { haptic('tap'); openItem({ kind: 'line', planId: plan!.id, groupId: g.id, line: l }) }}>
+                      <span className="nm">{l.name}{l.bill && <span className="billtag"><CalendarClock size={11} />{l.bill.every === 'month' ? `প্রতি মাসের ${l.bill.day}` : `${l.bill.day}/${l.bill.month}`}</span>}</span>
+                      <span className="num">{fmt(l.amount)}</span>
+                      <ChevronRight size={16} className="muted" />
+                      {u > 0 && <span className="meta">খরচ {fmt(u)} · <span style={{ color: lf < 0 ? 'var(--expense)' : 'var(--green)', fontWeight: 600 }}>{lf < 0 ? `${fmt(-lf)} বেশি` : `${fmt(lf)} বাকি`}</span>{l.amount > 0 && <i className="mini" style={{ ['--p' as string]: Math.min(100, (u / l.amount) * 100) + '%' }} />}</span>}
+                    </button>
                   )
                 })}
                 <button className="addrow" onClick={() => addLine(g)}><Plus size={16} /> আইটেম যোগ করুন</button>
@@ -170,7 +169,7 @@ export default function Budget({ month, setMonth, toast }: { month: string; setM
         })}
         <button className="card addrow" style={{ marginTop: 12, justifyContent: 'center' }} onClick={addGroup}><Plus size={16} /> নতুন গ্রুপ</button>
         <button className="primary" style={{ background: 'transparent', color: 'var(--ink)', border: '1px solid var(--line)' }} onClick={copyNext}><Copy size={17} style={{ verticalAlign: -3, marginRight: 6 }} />পরের মাসে কপি করুন</button>
-        <p className="foot">যেকোনো নাম বা টাকায় ট্যাপ করে বদলান। মোট আর সেভিংস নিজে হিসাব হয়।</p>
+        <p className="foot">যেকোনো আইটেমে ট্যাপ করে নাম, টাকা বা বিলের তারিখ বদলান।</p>
       </>)}
     </div>
   )

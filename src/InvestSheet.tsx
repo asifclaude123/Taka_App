@@ -9,6 +9,7 @@ import { haptic } from './haptics'
 import { useDragClose } from './useDragClose'
 import { ask, askDelete } from './confirm'
 import TxnRow from './TxnRow'
+import { shortTaka } from './charts'
 
 export type InvView = { v: 'list' } | { v: 'detail'; id: string } | { v: 'form'; id?: string } | { v: 'action'; id: string; kind: 'deposit' | 'profit' | 'withdraw' }
 
@@ -146,12 +147,20 @@ function Detail({ a, txns, today, push, back, toast, onEditTxn }: { a: Account; 
     <>
       <div className="hero invest" style={{ marginBottom: 12 }}>
         <div className="lab hrow"><span>{inv?.institution || 'ইনভেস্টমেন্ট'}</span><span className="chip-s">{inv?.closed ? 'বন্ধ' : st.matured ? 'মেয়াদ শেষ' : 'সক্রিয়'}</span></div>
-        <div className="big" style={{ fontFamily: 'var(--f-display)', fontWeight: 800, fontSize: 42, color: 'var(--lime)', margin: '4px 0 12px' }}>{fmt(st.balance)}</div>
+        <div style={{ fontSize: 12, opacity: .75, marginTop: 6 }}>বর্তমান মূলধন</div>
+        <div className="big" style={{ fontFamily: 'var(--f-display)', fontWeight: 800, fontSize: 42, color: 'var(--lime)', margin: '0 0 10px' }}>{fmt(st.balance)}</div>
+        {st.balance > 0 && (
+          <div className="capbar" aria-label="মূলধনের ভাগ">
+            <i className="own" style={{ width: Math.max(0, Math.min(100, (Math.max(0, st.principal) / st.balance) * 100)) + '%' }} />
+            <i className="re" style={{ width: Math.max(0, Math.min(100, (st.reinvested / st.balance) * 100)) + '%' }} />
+          </div>
+        )}
         <div className="row">
-          <div><span>মূল জমা</span><b>{fmt(st.principal)}</b></div>
-          <div><span>মোট প্রফিট</span><b>{fmt(st.profit)}</b></div>
-          <div><span>রিইনভেস্ট</span><b>{fmt(st.reinvested)}</b></div>
+          <div><span><i className="dot own" />নিজের জমা</span><b>{fmt(st.principal)}</b></div>
+          <div><span><i className="dot re" />রিইনভেস্ট</span><b>{fmt(st.reinvested)}</b></div>
+          <div><span>প্রফিট তুলেছেন</span><b>{fmt(st.profit - st.reinvested)}</b></div>
         </div>
+        <div style={{ fontSize: 12, opacity: .8, marginTop: 8 }}>মোট প্রফিট পেয়েছেন {fmt(st.profit)}{st.balance > 0 && st.profit > 0 ? ` · মূলধনের ${((st.profit / Math.max(1, st.principal)) * 100).toFixed(1)}%` : ''}</div>
       </div>
 
       <div className="actions3">
@@ -168,6 +177,11 @@ function Detail({ a, txns, today, push, back, toast, onEditTxn }: { a: Account; 
         <Info label="কিস্তি" value={inv?.installment ? `${fmt(inv.installment)} প্রতি মাসে${inv.installmentDay ? `, ${inv.installmentDay} তারিখে` : ''} · ${st.installmentDue ? `এ মাসে বাকি ${fmt(inv.installment - st.paidThisMonth)}` : 'এ মাসে দেওয়া হয়েছে'}` : 'নেই'} warn={st.installmentDue} />
       </div>
 
+      {st.history.some(t => t.type === 'profit') && (<>
+        <div className="eyebrow"><span>প্রফিটের ইতিহাস</span><span className="legend"><i className="re" />রিইনভেস্ট <i className="own" />তোলা</span></div>
+        <div className="card cardpad"><ProfitHistory txns={st.history.filter(t => t.type === 'profit')} id={a.id} /></div>
+      </>)}
+
       <div className="eyebrow"><span>লেনদেন</span><span>{st.history.length}টা</span></div>
       <div className="card list">
         {st.history.map(t => <TxnRow key={t.id} t={t} onClick={() => onEditTxn(t)} showDate />)}
@@ -180,6 +194,25 @@ function Detail({ a, txns, today, push, back, toast, onEditTxn }: { a: Account; 
         <button className="addrow press" style={{ color: 'var(--expense)' }} onClick={remove}><Trash2 size={16} /> মুছে ফেলুন</button>
       </div>
     </>
+  )
+}
+
+/** Profit received per date, split into what was reinvested and what was taken out. */
+function ProfitHistory({ txns, id }: { txns: Txn[]; id: string }) {
+  const by = new Map<string, { re: number; out: number }>()
+  for (const t of txns) { const k = t.date.slice(0, 7); const c = by.get(k) ?? { re: 0, out: 0 }; if (t.toAccountId === id) c.re += t.amount; else c.out += t.amount; by.set(k, c) }
+  const rows = [...by.entries()].sort((x, y) => x[0].localeCompare(y[0])).slice(-12)
+  const max = Math.max(1, ...rows.map(([, v]) => v.re + v.out))
+  return (
+    <div className="phist">
+      {rows.map(([m, v]) => (
+        <div key={m} className="ph">
+          <span className="pv">{shortTaka(v.re + v.out)}</span>
+          <div className="pbar"><i className="out" style={{ height: (v.out / max) * 100 + '%' }} /><i className="re" style={{ height: (v.re / max) * 100 + '%' }} /></div>
+          <span className="pl">{new Date(m + '-01T00:00:00').toLocaleDateString('en-GB', { month: 'short' })}</span>
+        </div>
+      ))}
+    </div>
   )
 }
 
@@ -275,32 +308,48 @@ function Form({ a, accounts, txns, done, toast }: { a?: Account; accounts: Accou
 
 function Action({ a, kind, accounts, txns, done, toast }: { a: Account; kind: 'deposit' | 'profit' | 'withdraw'; accounts: Account[]; txns: Txn[]; done: () => void; toast: (m: string, undo?: () => void) => void }) {
   const balance = balanceOf(a.id, a.opening, txns)
+  const st = stats(a, txns, todayISO())
   const others = accounts.filter(x => !x.archived && (groupOf(x) === 'main' || groupOf(x) === 'savings'))
-  const defaultAmt = kind === 'deposit' && a.inv?.installment ? String(a.inv.installment / 100) : kind === 'profit' ? '' : ''
+  const defaultAmt = kind === 'deposit' && a.inv?.installment ? String(a.inv.installment / 100) : ''
   const [amount, setAmount] = useState(defaultAmt)
   const [date, setDate] = useState(todayISO())
   const [note, setNote] = useState('')
-  const [target, setTarget] = useState<string | undefined>(kind === 'profit' ? a.id : undefined)
+  const [target, setTarget] = useState<string | undefined>(kind === 'profit' ? others[0]?.id : undefined)
+  // profit only: how much of it goes back in (the rest goes to the chosen account)
+  const [reMode, setReMode] = useState<'all' | 'half' | 'none' | 'custom'>('all')
+  const [reCustom, setReCustom] = useState('')
   const [busy, setBusy] = useState(false)
   const paisa = toPaisa(amount)
   const est = useMemo(() => estProfitPerPeriod(balance, a.inv?.ratePct, a.inv?.profitEvery, a.inv?.startDate, a.inv?.maturityDate), [balance, a.inv])
+  const reAmt = kind !== 'profit' ? 0 : reMode === 'all' ? paisa : reMode === 'none' ? 0 : reMode === 'half' ? Math.round(paisa / 2) : Math.min(paisa, toPaisa(reCustom))
+  const outAmt = paisa - reAmt
+  const needTarget = kind !== 'profit' || outAmt > 0
 
   const save = async () => {
     if (paisa <= 0) return toast('টাকার অঙ্ক দিন')
-    if (!target) return toast(kind === 'deposit' ? 'কোথা থেকে টাকা যাবে বাছুন' : 'কোথায় টাকা যাবে বাছুন')
+    if (needTarget && !target) return toast(kind === 'deposit' ? 'কোথা থেকে টাকা যাবে বাছুন' : 'কোথায় টাকা যাবে বাছুন')
     if (kind === 'withdraw' && paisa > balance) return toast(`এখানে আছে ${fmt(balance)}, এর বেশি তোলা যাবে না`)
     setBusy(true)
     try {
       const now = Date.now()
-      const t: Txn = kind === 'deposit'
-        ? { id: uid(), type: 'transfer', amount: paisa, accountId: target, toAccountId: a.id, date, note: note.trim() || undefined, createdAt: now, updatedAt: now }
+      const base = { date, note: note.trim() || undefined, createdAt: now, updatedAt: now }
+      const add: Txn[] = kind === 'deposit'
+        ? [{ id: uid(), type: 'transfer', amount: paisa, accountId: target!, toAccountId: a.id, ...base }]
         : kind === 'withdraw'
-          ? { id: uid(), type: 'transfer', amount: paisa, accountId: a.id, toAccountId: target, date, note: note.trim() || undefined, createdAt: now, updatedAt: now }
-          : { id: uid(), type: 'profit', amount: paisa, accountId: a.id, toAccountId: target, date, note: note.trim() || undefined, createdAt: now, updatedAt: now }
-      await db.txns.add(t)
+          ? [{ id: uid(), type: 'transfer', amount: paisa, accountId: a.id, toAccountId: target!, ...base }]
+          : [
+              ...(reAmt > 0 ? [{ id: uid(), type: 'profit' as const, amount: reAmt, accountId: a.id, toAccountId: a.id, ...base }] : []),
+              ...(outAmt > 0 ? [{ id: uid(), type: 'profit' as const, amount: outAmt, accountId: a.id, toAccountId: target!, ...base }] : []),
+            ]
+      await db.txns.bulkAdd(add)
       haptic('success')
       const dest = accounts.find(x => x.id === target)?.name
-      toast(kind === 'deposit' ? `${fmt(paisa)} ${a.name}-এ জমা হলো` : kind === 'withdraw' ? `${fmt(paisa)} ${dest}-এ গেল` : target === a.id ? `${fmt(paisa)} প্রফিট রিইনভেস্ট হলো` : `${fmt(paisa)} প্রফিট ${dest}-এ গেল`, () => db.txns.delete(t.id))
+      const msg = kind === 'deposit' ? `${fmt(paisa)} ${a.name}-এ জমা হলো` : kind === 'withdraw' ? `${fmt(paisa)} ${dest}-এ গেল`
+        : reAmt && outAmt ? `প্রফিট ${fmt(paisa)}: ${fmt(reAmt)} রিইনভেস্ট, ${fmt(outAmt)} ${dest}-এ` : reAmt ? `${fmt(paisa)} প্রফিট রিইনভেস্ট হলো, মূলধন বাড়ল` : `${fmt(paisa)} প্রফিট ${dest}-এ গেল`
+      toast(msg, () => db.txns.bulkDelete(add.map(t => t.id)))
+      if (kind === 'withdraw' && paisa === balance && !a.inv?.closed && await ask({ title: 'সব টাকা তোলা হলো', body: `${a.name} কি বন্ধ / মেয়াদ শেষ হিসেবে রাখবেন? পরে আবার চালু করা যাবে।`, yes: 'হ্যাঁ, বন্ধ', no: 'না, চালু থাকুক' })) {
+        await db.accounts.update(a.id, { inv: { ...(a.inv as InvestInfo), closed: true } })
+      }
       done()
     } finally { setBusy(false) }
   }
@@ -310,23 +359,43 @@ function Action({ a, kind, accounts, txns, done, toast }: { a: Account; kind: 'd
       <div className="muted" style={{ fontSize: 13, textAlign: 'center' }}>{a.name} · এখন আছে {fmt(balance)}</div>
       <input className="bigamount" inputMode="decimal" autoFocus value={amount} placeholder="৳0" onChange={e => setAmount(e.target.value.replace(/[^0-9.]/g, ''))} />
       {kind === 'profit' && est > 0 && <button className="link" style={{ display: 'block', margin: '0 auto' }} onClick={() => setAmount(String(est / 100))}>আনুমানিক {fmt(est)} বসান</button>}
+      {kind === 'withdraw' && balance > 0 && (
+        <div className="chips" style={{ justifyContent: 'center' }}>
+          <button className="chip" onClick={() => setAmount(String(balance / 100))}>সব তুলুন · {fmt(balance)}</button>
+          {st.reinvested > 0 && st.reinvested < balance && <button className="chip" onClick={() => setAmount(String(st.reinvested / 100))}>রিইনভেস্ট করা প্রফিট · {fmt(st.reinvested)}</button>}
+        </div>
+      )}
 
-      <div className="glabel">{kind === 'deposit' ? 'কোথা থেকে যাবে' : kind === 'withdraw' ? 'কোথায় যাবে' : 'প্রফিট কোথায় যাবে'}</div>
-      <div className="accgrid">
-        {kind === 'profit' && (
-          <button className={'acc press' + (target === a.id ? ' on' : '')} onClick={() => { haptic('tick'); setTarget(a.id) }}><Repeat size={16} /><span>রিইনভেস্ট</span></button>
+      {kind === 'profit' && (<>
+        <div className="glabel">কতটা রিইনভেস্ট করবেন</div>
+        <div className="seg">
+          {([['all', 'সব'], ['half', 'অর্ধেক'], ['none', 'কিছুই না'], ['custom', 'নিজে লিখি']] as const).map(([k, l]) => <button key={k} className={reMode === k ? 'on' : ''} onClick={() => { haptic('tick'); setReMode(k) }}>{l}</button>)}
+        </div>
+        {reMode === 'custom' && <div className="moneyfield small" style={{ marginTop: 8 }}><span>৳</span><input inputMode="decimal" value={reCustom} placeholder="রিইনভেস্টের অঙ্ক" onChange={e => setReCustom(e.target.value.replace(/[^0-9.]/g, ''))} /></div>}
+        {paisa > 0 && (
+          <div className="splitbar">
+            <div className="sb"><i className="re" style={{ width: (reAmt / paisa) * 100 + '%' }} /><i className="out" style={{ width: (outAmt / paisa) * 100 + '%' }} /></div>
+            <div className="sl"><span><i className="dot re" />রিইনভেস্ট {fmt(reAmt)}</span><span><i className="dot out" />তুলবেন {fmt(outAmt)}</span></div>
+            {reAmt > 0 && <div className="sn">মূলধন হবে {fmt(balance + reAmt)}</div>}
+          </div>
         )}
-        {others.map(x => (
-          <button key={x.id} className={'acc press' + (target === x.id ? ' on' : '')} onClick={() => { haptic('tick'); setTarget(x.id) }}><AccIcon kind={x.kind} size={16} /><span>{x.name}</span></button>
-        ))}
-      </div>
-      {kind === 'profit' && <p className="foot" style={{ textAlign: 'left', margin: '8px 4px 0' }}>রিইনভেস্ট: প্রফিট এই ইনভেস্টমেন্টেই যোগ হবে। অন্য অ্যাকাউন্ট বাছলে সেখানে যাবে। প্রফিট বাজেটের আয়ে গোনা হয় না।</p>}
+      </>)}
+
+      {needTarget && (<>
+        <div className="glabel">{kind === 'deposit' ? 'কোথা থেকে যাবে' : kind === 'withdraw' ? 'কোথায় যাবে' : 'বাকি প্রফিট কোথায় যাবে'}</div>
+        <div className="accgrid">
+          {others.map(x => (
+            <button key={x.id} className={'acc press' + (target === x.id ? ' on' : '')} onClick={() => { haptic('tick'); setTarget(x.id) }}><AccIcon kind={x.kind} size={16} /><span>{x.name}</span></button>
+          ))}
+        </div>
+      </>)}
+      {kind === 'profit' && <p className="foot" style={{ textAlign: 'left', margin: '8px 4px 0' }}>রিইনভেস্ট করা প্রফিট এই ইনভেস্টমেন্টের মূলধনে যোগ হয়। প্রফিট বাজেটের আয়ে গোনা হয় না।</p>}
 
       <div className="card list" style={{ marginTop: 12 }}>
         <div className="field"><label>তারিখ</label><input type="date" value={date} max={todayISO()} onChange={e => setDate(e.target.value || todayISO())} /></div>
         <div className="field"><label>নোট</label><input value={note} onChange={e => setNote(e.target.value)} placeholder="ঐচ্ছিক" /></div>
       </div>
-      <button className="primary press" disabled={busy || paisa <= 0 || !target} onClick={save}>সেভ করুন</button>
+      <button className="primary press" disabled={busy || paisa <= 0 || (needTarget && !target)} onClick={save}>সেভ করুন</button>
     </div>
   )
 }
